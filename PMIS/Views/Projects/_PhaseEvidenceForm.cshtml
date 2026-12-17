@@ -1,0 +1,13 @@
+﻿@model PhaseEvidenceForm
+@{
+    var phase = (LifecyclePhase)ViewData["Phase"]!;
+    var projectId = (int)ViewData["ProjectId"]!;
+}
+<form asp-action="SubmitPhaseEvidence" asp-route-id="@projectId" asp-route-phase="@phase" method="post" class="mt-3">
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+    <label asp-for="ManagerComments" class="form-label"></label>
+    <span class="field-note">Optional</span>
+    <textarea asp-for="ManagerComments" class="form-control mb-2" rows="3" maxlength="4000"></textarea>
+    <span asp-validation-for="ManagerComments" class="text-danger d-block mb-2"></span>
+    <button class="btn btn-primary" type="submit">@(ViewData["Resubmission"] is true ? "Resubmit phase evidence" : "Submit phase evidence")</button>
+</form>

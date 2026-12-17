@@ -1,0 +1,155 @@
+@model IReadOnlyList<ResourceRequest>
+@{
+    var returns = ViewData["Returns"] is true;
+    ViewData["Title"] = ViewData["RequestFilterTitle"] as string ?? (returns ? "Resource returns" : "Resource Requests");
+    var canReview = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+    var pagination = (ListPagination)ViewData["Pagination"]!;
+    var filters = pagination.Filters;
+    var projects = (IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>)ViewData["RequestProjects"]!;
+    var locations = (IEnumerable<string>)ViewData["RequestLocations"]!;
+    var reversedRequests = (HashSet<int>)ViewData["ReversedRequests"]!;
+}
+@if (canReview)
+{
+    <a asp-action="Index" class="project-breadcrumb">Back to Resources</a>
+}
+<header class="page-heading">
+    <div><h1>@ViewData["Title"]</h1><p>@(returns ? "Review issued stock and record returns." : "Track requests, reservations, issues and returns.")</p></div>
+    @if (User.IsInRole(Role.Manager))
+    {
+        <a asp-action="NewRequest" asp-route-projectId="@filters["projectId"]" class="btn btn-inventory"><i class="bi bi-plus-lg" aria-hidden="true"></i>New Request</a>
+    }
+</header>
+<partial name="_Navigation" />
+<section class="panel">
+    <form asp-action="Requests" method="get" class="directory-filters inventory-filters" aria-label="Filter @pagination.ItemLabel">
+        @if (filters["returns"] is not null) { <input type="hidden" name="returns" value="true" /> }
+        @if (filters["filter"] is { } preset) { <input type="hidden" name="filter" value="@preset" /> }
+        <div>
+            <label for="request-search" class="form-label">Resource</label>
+            <input id="request-search" type="search" name="search" value="@filters["search"]" class="form-control" />
+        </div>
+        <div>
+            <label for="request-project" class="form-label">Project</label>
+            <select id="request-project" name="projectId" class="form-select">
+                <option value="">All projects</option>
+                @foreach (var project in projects)
+                { <option value="@project.Value" selected="@(filters["projectId"] == project.Value)">@project.Text</option> }
+            </select>
+        </div>
+        <div>
+            <label for="request-location" class="form-label">Stock location</label>
+            <select id="request-location" name="location" class="form-select">
+                <option value="">All locations</option>
+                @foreach (var location in locations)
+                { <option selected="@(filters["location"] == location)">@location</option> }
+            </select>
+        </div>
+        @if (!returns)
+        {
+            <div>
+                <label for="request-allocation" class="form-label">Allocation type</label>
+                <select id="request-allocation" name="allocationType" class="form-select">
+                    <option value="">All types</option>
+                    @foreach (var allocation in Enum.GetNames<ResourceAllocationType>())
+                    { <option selected="@(filters["allocationType"] == allocation)">@allocation</option> }
+                </select>
+            </div>
+            <div>
+                <label for="request-status" class="form-label">Status</label>
+                <select id="request-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    @foreach (var status in Enum.GetNames<ResourceRequestStatus>())
+                    { <option selected="@(filters["status"] == status)">@status</option> }
+                </select>
+            </div>
+        }
+        <div><label for="request-from" class="form-label">Action date from</label><input id="request-from" name="fromDate" type="date" value="@filters["fromDate"]" class="form-control" /></div>
+        <div><label for="request-to" class="form-label">Action date to</label><input id="request-to" name="toDate" type="date" value="@filters["toDate"]" class="form-control" /></div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-inventory">Apply filters</button>
+            <a asp-action="Requests" asp-route-returns="@filters["returns"]" asp-route-filter="@filters["filter"]" class="btn btn-outline-secondary">Clear</a>
+        </div>
+    </form>
+    <div asp-validation-summary="All" class="text-danger"></div>
+    @if (Model.Count == 0) { <p class="panel-empty">No @pagination.ItemLabel match this view.</p> }
+    else
+    {
+        <div class="table-responsive panel-table" role="region" aria-label="Resource @pagination.ItemLabel" tabindex="0">
+            <table class="table mb-0 inventory-table">
+                <thead><tr><th scope="col">Request</th><th scope="col">Resource</th><th scope="col">Project</th><th scope="col">Quantity</th><th scope="col">Allocation type</th><th scope="col">Stock location</th><th scope="col">Project manager</th><th scope="col">Requested (Jamaica time)</th><th scope="col">Last action</th><th scope="col">Action date (Jamaica time)</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                @foreach (var request in Model)
+                {
+                    var actions = new List<(ResourceRequestStatus Status, string Label)>();
+                    var lastAction = reversedRequests.Contains(request.Id) ? "Stock movement reversed" : request.Status switch
+                    {
+                        ResourceRequestStatus.Approved => "Stock reserved",
+                        ResourceRequestStatus.Issued => "Stock issued",
+                        ResourceRequestStatus.Returned => "Stock returned",
+                        ResourceRequestStatus.Rejected => "Rejected",
+                        ResourceRequestStatus.Cancelled => "Cancelled",
+                        _ => "Requested"
+                    };
+                    if (canReview && request.Status == ResourceRequestStatus.Pending)
+                    {
+                        actions.Add((ResourceRequestStatus.Approved, "Approve"));
+                        actions.Add((ResourceRequestStatus.Rejected, "Reject"));
+                    }
+                    if (canReview && request.Status == ResourceRequestStatus.Approved)
+                        actions.Add((ResourceRequestStatus.Issued, "Issue stock"));
+                    if (canReview && request.Status == ResourceRequestStatus.Issued &&
+                        request.AllocationType == ResourceAllocationType.Temporary)
+                        actions.Add((ResourceRequestStatus.Returned, "Record return"));
+                    if (canReview && request.Status is ResourceRequestStatus.Pending or ResourceRequestStatus.Approved)
+                        actions.Add((ResourceRequestStatus.Cancelled, "Cancel"));
+                    <tr>
+                        <th scope="row">REQ-@request.Id</th>
+                        <td>@request.Resource.Name</td>
+                        <td><a asp-controller="Projects" asp-action="Details" asp-route-id="@request.ProjectId">@request.Project.ProjectName</a><small class="record-code">@request.Purpose</small></td>
+                        <td>@request.Quantity</td>
+                        <td>@request.AllocationType</td>
+                        <td>@request.Resource.Location
+                            @if (request.ReturnDueDate is DateOnly due)
+                            { <small class="record-code">Return due @due.ToString("dd MMM yyyy")</small> }
+                            else if (request.AllocationType == ResourceAllocationType.Permanent)
+                            { <small class="record-code">To @request.Project.Division</small> }
+                        </td>
+                        <td>
+                            @(request.ManagerName ?? request.RequestedBy.DisplayName)
+                            <small class="record-code">@request.RequestedBy.UserName</small>
+                            @if (request.ManagerPersonnelNumber is { Length: > 0 } number)
+                            {
+                                <small class="record-code">@(request.ManagerPersonnelType == PersonnelType.Civilian ? "Employment no." : "Regulation no.") @number</small>
+                            }
+                        </td>
+                        <td class="date">@JamaicaTime.FromUtc(request.RequestedAt).ToString("dd MMM yyyy h:mm tt")</td>
+                        <td>@lastAction</td>
+                        <td class="date">@JamaicaTime.FromUtc(request.UpdatedAt).ToString("dd MMM yyyy h:mm tt")</td>
+                        <td>
+                            <span class="status-badge" data-status="@request.Status">@request.StatusLabel</span>
+                            @if (request.Status is ResourceRequestStatus.Approved or ResourceRequestStatus.Issued)
+                            {
+                                <small class="record-code">@(request.Status == ResourceRequestStatus.Approved ? "Reserved · Awaiting issue" : "Issued")</small>
+                            }
+                        </td>
+                        <td>
+                            @if (actions.Count > 0)
+                            {
+                                <form asp-action="Review" asp-route-id="@request.Id" asp-route-returns="@(returns ? "true" : null)" method="post" class="heading-actions">
+                                    @foreach (var action in actions)
+                                    {
+                                        <button class="btn btn-sm @(action.Status is ResourceRequestStatus.Approved or ResourceRequestStatus.Issued ? "btn-inventory" : "btn-outline-secondary")"
+                                                type="submit" name="next" value="@action.Status" aria-label="@action.Label request @request.Id">@action.Label</button>
+                                    }
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_ListPagination" model="pagination" />
+    }
+</section>

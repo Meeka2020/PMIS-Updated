@@ -1,0 +1,83 @@
+@model NewUserForm
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{ ViewData["Title"] = "Create User"; }
+<a asp-action="Users">Administration</a>
+<header class="page-heading"><div><h1>@ViewData["Title"]</h1></div></header>
+<div class="portfolio-scroll portfolio-scroll-edge" role="region" aria-label="Create user form" tabindex="0">
+<form method="post" asp-action="CreateUser" class="user-create" data-validate>
+    <div asp-validation-summary="ModelOnly" class="text-danger" tabindex="-1" role="alert"></div>
+    <p class="field-note mb-2">All displayed fields are required.</p>
+
+    <section class="user-create-section">
+        <h2>Account details</h2>
+        <div>
+            <label asp-for="FullName" class="form-label"></label>
+            <input asp-for="FullName" class="form-control mb-2" autocomplete="name" required />
+            <span asp-validation-for="FullName" class="text-danger"></span>
+            <label asp-for="Username" class="form-label"></label>
+            <input asp-for="Username" aria-describedby="Username-error" class="form-control" required />
+            <span asp-validation-for="Username" id="Username-error" class="text-danger"></span>
+        </div>
+        <div>
+            <label asp-for="Email" class="form-label"></label>
+            <input asp-for="Email" autocomplete="email" aria-describedby="Email-error" class="form-control" required />
+            <span asp-validation-for="Email" id="Email-error" class="text-danger"></span>
+        </div>
+    </section>
+    <section class="user-create-section">
+        <h2>Personnel details</h2>
+        <div>
+            <label asp-for="Division" class="form-label"></label>
+            <select asp-for="Division" asp-items="new SelectList(PMIS.Data.FormationDirectory.Names)"
+                    aria-describedby="Division-error" class="form-select" data-formation-search required>
+                <option value="">Choose a formation</option>
+            </select>
+            <span asp-validation-for="Division" id="Division-error" class="text-danger"></span>
+        </div>
+        <div>
+            <label asp-for="PersonnelType" class="form-label"></label>
+            <select asp-for="PersonnelType" asp-items="Html.GetEnumSelectList<PersonnelType>()" class="form-select" aria-describedby="PersonnelType-error" required>
+                <option value="">Choose a personnel type</option>
+            </select>
+            <span asp-validation-for="PersonnelType" id="PersonnelType-error" class="text-danger"></span>
+        </div>
+        <div>
+            <label asp-for="PersonnelNumber" class="form-label"></label>
+            <input asp-for="PersonnelNumber" class="form-control" aria-describedby="PersonnelNumber-help PersonnelNumber-error" required />
+            <small id="PersonnelNumber-help" class="field-note">Use the regulation number for an officer or the five-digit employment number for a civilian.</small>
+            <span asp-validation-for="PersonnelNumber" id="PersonnelNumber-error" class="text-danger"></span>
+        </div>
+        <div id="police-rank-field">
+            <label asp-for="PoliceRank" class="form-label"></label>
+            <select asp-for="PoliceRank" asp-items="Html.GetEnumSelectList<JcfRank>()" class="form-select" aria-describedby="PoliceRank-error">
+                <option value="">Choose a JCF rank</option>
+            </select>
+            <span asp-validation-for="PoliceRank" id="PoliceRank-error" class="text-danger"></span>
+        </div>
+    </section>
+    <section class="user-create-section">
+        <h2>Access and sign-in</h2>
+        <div>
+            <label asp-for="RoleName" class="form-label"></label>
+            <select asp-for="RoleName" aria-describedby="RoleName-error"
+                    asp-items="PMIS.Controllers.AccountController.AssignableRoles(User).Select(role => new SelectListItem(Role.DisplayName(role), role))"
+                    class="form-select" required><option value="">Choose a PMIS role</option></select>
+            <span asp-validation-for="RoleName" id="RoleName-error" class="text-danger"></span>
+        </div>
+        <div>
+            <label asp-for="Password" class="form-label"></label>
+            <input asp-for="Password" autocomplete="new-password" aria-describedby="Password-help Password-error" class="form-control" required />
+            <small id="Password-help" class="field-note">The user must change this password after signing in.</small>
+            <span asp-validation-for="Password" id="Password-error" class="text-danger"></span>
+        </div>
+    </section>
+    <div class="user-create-actions">
+        <button type="submit" class="btn btn-primary">@ViewData["Title"]</button>
+        <a asp-action="Users" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+</form>
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <partial name="_PersonnelFieldsScript" />
+}

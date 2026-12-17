@@ -1,0 +1,41 @@
+﻿@model (int StatusPage, int LibraryPage, int Total, int PageSize, bool IsLibrary)
+@{
+    var page = Model.IsLibrary ? Model.LibraryPage : Model.StatusPage;
+    var totalPages = (int)Math.Ceiling((double)Model.Total / Model.PageSize);
+    var first = (page - 1) * Model.PageSize + 1;
+    var last = Math.Min(Model.Total, page * Model.PageSize);
+    var label = Model.IsLibrary ? "report" : "project";
+    var fragment = Model.IsLibrary ? "report-library" : "project-status-report";
+    string? PageUrl(int target) => Url.Action("Report", "Projects", new
+    {
+        page = Model.IsLibrary ? Model.StatusPage : target,
+        libraryPage = Model.IsLibrary ? target : Model.LibraryPage
+    }, null, null, fragment);
+}
+<footer class="table-footer task-directory-footer d-print-none">
+    <span>Showing @first to @last of @Model.Total @(Model.Total == 1 ? label : label + "s")</span>
+    @if (totalPages > 1)
+    {
+        <nav class="task-pagination" aria-label="@(Model.IsLibrary ? "Report library pages" : "Project status report pages")">
+            @if (page > 1)
+            {
+                <a class="btn btn-outline-secondary" href="@PageUrl(page - 1)" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+            }
+            @for (var number = Math.Max(1, page - 2); number <= Math.Min(totalPages, page + 2); number++)
+            {
+                if (number == page)
+                {
+                    <span class="btn btn-primary" aria-current="page">@number</span>
+                }
+                else
+                {
+                    <a class="btn btn-outline-secondary" href="@PageUrl(number)" aria-label="Page @number">@number</a>
+                }
+            }
+            @if (page < totalPages)
+            {
+                <a class="btn btn-outline-secondary" href="@PageUrl(page + 1)" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+            }
+        </nav>
+    }
+</footer>

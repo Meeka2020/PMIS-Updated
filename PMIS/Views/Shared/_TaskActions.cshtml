@@ -1,0 +1,25 @@
+@model (ProjectTask Task, string Placement)
+@{
+    var menuId = $"task-actions-{Model.Task.Id}-{Model.Placement}";
+    var fromList = Model.Placement == "list";
+}
+<div class="task-actions">
+    @if (!fromList)
+    {
+        <button type="button" class="task-actions-trigger" popovertarget="@menuId"
+                aria-label="Actions for @Model.Task.Subject" title="Task actions" draggable="false">
+            <span aria-hidden="true">&#8943;</span>
+        </button>
+    }
+    <div id="@menuId" class="@(fromList ? null : "task-actions-popover")" popover="@(fromList ? null : "auto")">
+        <form asp-controller="Tasks" asp-action="Delete" asp-route-id="@Model.Task.Id"
+              asp-route-fromList="@(fromList ? "true" : null)" method="post"
+              onsubmit="return confirm('Move this task to Deleted Tasks? The project manager can restore it.');">
+            <input type="hidden" name="version" value="@Model.Task.Version" />
+            <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete task @Model.Task.Subject"
+                    title="Delete task" autofocus="@(!fromList)">
+                <i class="bi bi-trash" aria-hidden="true"></i>@if (!fromList) { <text> Delete task</text> }
+            </button>
+        </form>
+    </div>
+</div>

@@ -1,0 +1,17 @@
+@model (int Charters, int Decisions)
+@{ ViewData["Title"] = "Sponsor dashboard"; }
+<header class="page-heading dashboard-heading">
+    <div><h1>Sponsor dashboard</h1><p>Review project charters, change requests, and closeout requests assigned to you.</p></div>
+</header>
+<div class="record-summary">
+    <section class="panel p-3">
+        <h2 class="h5">Charter reviews</h2>
+        <p>@Model.Charters awaiting review</p>
+        <a asp-controller="Projects" asp-action="Charters" class="btn btn-outline-primary">Open charter reviews</a>
+    </section>
+    <section class="panel p-3">
+        <h2 class="h5">Project decisions</h2>
+        <p>@Model.Decisions awaiting review</p>
+        <a asp-controller="Projects" asp-action="DecisionQueue" class="btn btn-outline-primary">Open project decisions</a>
+    </section>
+</div>

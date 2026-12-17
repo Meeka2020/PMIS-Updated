@@ -1,0 +1,78 @@
+@model ProjectTask
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = "Assign task";
+    var fromTask = ViewData["FromTask"] is true;
+    var limit = Model.Project!.TaskAssigneeLimit;
+}
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="board">@Model.Project?.ProjectName</a>
+        <span aria-hidden="true">/</span><span aria-current="page">Assign task</span>
+    </nav>
+    <header class="project-create-heading">
+        <div><h1>Assign task</h1><p>@Model.Subject</p></div>
+    </header>
+    <form asp-action="Assign" asp-route-id="@Model.Id" asp-route-fromTask="@fromTask" method="post" class="panel p-3">
+        <input asp-for="Version" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+        <div class="mb-3" id="assignee-search-field" hidden>
+            <label for="assignee-search" class="form-label">Find an assignee</label>
+            <input id="assignee-search" type="search" class="form-control"
+                   placeholder="Name, regulation number or employment number" aria-controls="assignee-options" />
+            <small id="assignee-search-results" class="field-note" role="status"></small>
+        </div>
+        <fieldset class="mb-3" id="assignee-options" data-limit="@limit">
+            <legend class="h6">Select assignees</legend>
+            <p class="field-note">This project allows up to @limit assignees per task. Clear all selections to leave this task unassigned.</p>
+            <p class="field-note" id="assignee-selection-count" aria-live="polite"></p>
+            @foreach (var option in (IEnumerable<SelectListItem>)ViewData["Assignees"]!)
+            {
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="assigneeIds"
+                           id="assignee-@option.Value" value="@option.Value" checked="@option.Selected" />
+                    <label class="form-check-label" for="assignee-@option.Value">@option.Text</label>
+                </div>
+            }
+        </fieldset>
+        @if (fromTask)
+        {
+            <a asp-action="Details" asp-route-id="@Model.Id" class="btn btn-outline-secondary">Cancel</a>
+        }
+        else
+        {
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="board" class="btn btn-outline-secondary">Cancel</a>
+        }
+        <button class="btn btn-primary" type="submit">Save assignment</button>
+    </form>
+</div>
+@section Scripts {
+    <script>
+        const searchField = document.getElementById('assignee-search-field');
+        const assigneeSearch = document.getElementById('assignee-search');
+        const searchResults = document.getElementById('assignee-search-results');
+        const selectionCount = document.getElementById('assignee-selection-count');
+        const assigneeOptions = Array.from(document.querySelectorAll('#assignee-options .form-check'));
+        const limit = Number(document.getElementById('assignee-options').dataset.limit);
+        const normalize = value => value.toLocaleLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+        function refreshAssignees() {
+            const query = normalize(assigneeSearch.value);
+            const count = assigneeOptions.filter(option => option.querySelector('input').checked).length;
+            let matches = 0;
+            for (const option of assigneeOptions) {
+                const input = option.querySelector('input');
+                const matched = normalize(option.textContent).includes(query);
+                if (matched) matches++;
+                option.hidden = !matched && !input.checked;
+                input.disabled = !input.checked && count >= limit;
+            }
+            selectionCount.textContent = `${count} of ${limit} selected`;
+            searchResults.textContent = query && matches === 0 ? 'No eligible assignees match your search.' : '';
+        }
+
+        searchField.hidden = false;
+        assigneeSearch.addEventListener('input', refreshAssignees);
+        document.getElementById('assignee-options').addEventListener('change', refreshAssignees);
+        refreshAssignees();
+    </script>
+}

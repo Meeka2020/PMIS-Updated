@@ -1,0 +1,49 @@
+@model Project
+@{
+    ViewData["Title"] = "Delete bucket";
+    var phase = (int)ViewData["Phase"]!;
+    var names = Model.GetBoardPhaseNames();
+    var labels = Html.GetEnumSelectList<LifecyclePhase>()
+        .ToDictionary(item => int.Parse(item.Value), item => item.Text);
+    var name = names.GetValueOrDefault(phase, labels.GetValueOrDefault(phase) ?? "Phase bucket");
+    var destinations = Model.GetBoardPhases().Where(bucket => bucket != phase).ToArray();
+    var count = Model.Tasks.Count(task => Model.GetTaskBoardPhase(task) == phase);
+    var canDelete = count == 0 || destinations.Length > 0;
+}
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="board">@Model.ProjectName</a>
+        <span aria-hidden="true">/</span><span aria-current="page">Delete bucket</span>
+    </nav>
+    <header class="project-create-heading"><div><h1>Delete @name?</h1></div></header>
+    <form asp-action="DeleteBoardBucket" asp-route-id="@Model.ProjectID" asp-route-phase="@phase" method="post" class="panel p-3">
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        @if (count > 0 && canDelete)
+        {
+            <p>Choose where to move the @(count == 1 ? "task" : $"{count} tasks") in this bucket. Task status, assignees and milestone links are kept.</p>
+            <div class="mb-3">
+                <label for="destination" class="form-label">Move tasks to</label>
+                <select id="destination" name="destination" class="form-select" required>
+                    <option value="">Choose a bucket</option>
+                    @foreach (var bucket in destinations)
+                    {
+                        <option value="@bucket">@names.GetValueOrDefault(bucket, labels.GetValueOrDefault(bucket) ?? "Phase bucket")</option>
+                    }
+                </select>
+            </div>
+        }
+        else if (count > 0)
+        {
+            <p>Add another bucket before deleting this one so its tasks have somewhere to go.</p>
+        }
+        else
+        {
+            <p>This removes the empty bucket from the board.</p>
+        }
+        <a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="board" class="btn btn-outline-secondary">Cancel</a>
+        @if (canDelete)
+        {
+            <button type="submit" class="btn btn-danger">Delete bucket</button>
+        }
+    </form>
+</div>

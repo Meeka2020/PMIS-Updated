@@ -1,0 +1,36 @@
+@model StockAdjustmentForm
+@{
+    ViewData["Title"] = "Adjust stock";
+    var resource = (InventoryResource)ViewData["Resource"]!;
+}
+<a asp-action="Index">Back to Resources</a>
+<header class="page-heading">
+    <div><h1>Adjust stock</h1><p>@resource.Name · @resource.Location</p></div>
+</header>
+<form asp-action="AdjustStock" asp-route-id="@resource.Id" method="post" class="editor" data-validate>
+    <input asp-for="ExpectedAvailable" type="hidden" />
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+    <p><strong>@resource.Available available</strong> · @resource.Allocated reserved · @resource.InUse issued</p>
+    <div class="mb-3">
+        <label asp-for="Available" class="form-label"></label>
+        <input asp-for="Available" type="number" min="0" step="1" class="form-control" required aria-describedby="available-stock-help" />
+        <small id="available-stock-help" class="field-note">Enter 0 if the item is out of stock. Allocated and issued quantities are kept.</small>
+    </div>
+    <div class="mb-3">
+        <label asp-for="Reason" class="form-label"></label>
+        <select asp-for="Reason" class="form-select" required>
+            <option value="">Choose a reason</option>
+            @foreach (var reason in StockAdjustmentForm.Reasons)
+            {
+                <option value="@reason">@reason</option>
+            }
+        </select>
+    </div>
+    <div class="editor-actions">
+        <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+        <button class="btn btn-inventory" type="submit">Save adjustment</button>
+    </div>
+</form>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

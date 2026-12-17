@@ -1,0 +1,29 @@
+@model LoginForm
+@{ ViewData["Title"] = "Sign in"; }
+<h2 class="login-heading"><i class="bi bi-lock-fill" aria-hidden="true"></i> Sign in</h2>
+<p class="login-instructions">Use your JCF PMIS account to continue.</p>
+<form method="post" asp-action="Login" data-validate>
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert" tabindex="-1"></div>
+    <input asp-for="ReturnUrl" type="hidden" />
+    <div class="mb-3">
+        <label asp-for="Username" class="form-label"></label>
+        <input asp-for="Username" class="form-control" autocomplete="username" autocapitalize="none"
+               spellcheck="false" aria-describedby="Username-error" required />
+        <span asp-validation-for="Username" id="Username-error" class="text-danger"></span>
+    </div>
+    <div class="mb-4">
+        <label asp-for="Password" class="form-label"></label>
+        <div class="password-control">
+            <input asp-for="Password" class="form-control" autocomplete="current-password"
+                   aria-describedby="Password-error" required />
+            <button type="button" class="btn login-password-toggle" data-password-toggle="Password" aria-controls="Password"
+                    aria-label="Show password" hidden><i class="bi bi-eye-fill" aria-hidden="true" data-password-icon></i></button>
+        </div>
+        <span asp-validation-for="Password" id="Password-error" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-primary">Sign in</button>
+</form>
+<p class="login-access-note"><i class="bi bi-lock-fill" aria-hidden="true"></i> Authorized JCF personnel only</p>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

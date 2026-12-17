@@ -1,0 +1,56 @@
+@model (PhaseEvidenceSnapshot Snapshot, IEnumerable<PhaseEvidenceDocumentLink> Documents)
+@{ var snapshot = Model.Snapshot; }
+<h3 class="h6">Phase readiness</h3>
+<p class="record-overview-notes">@snapshot.Readiness</p>
+<h3 class="h6">Supporting deliverables</h3>
+@if (!string.IsNullOrWhiteSpace(snapshot.DeliverableReferences))
+{
+    <p class="record-overview-notes">@snapshot.DeliverableReferences</p>
+}
+@if (snapshot.Deliverables.Count > 0)
+{
+    <ul>
+        @foreach (var deliverable in snapshot.Deliverables)
+        {
+            <li>
+                <strong>@deliverable.Task</strong>
+                <span class="field-note"> · @JamaicaTime.FromUtc(deliverable.SubmittedAt).ToString("dd MMM yyyy HH:mm") Jamaica time</span>
+                <p class="record-overview-notes">@deliverable.Evidence</p>
+            </li>
+        }
+    </ul>
+}
+<h4 class="h6">Evidence documents</h4>
+<ul>
+    @foreach (var document in Model.Documents)
+    {
+        <li><a asp-action="DownloadPhaseEvidence" asp-route-id="@document.Id">@document.FileName</a></li>
+    }
+</ul>
+<h3 class="h6">Stakeholder sign-off</h3>
+<p><strong>@snapshot.Stakeholder</strong> · @snapshot.SignOffDate.ToString("dd MMM yyyy")</p>
+<p class="record-overview-notes">@snapshot.SignOffReference</p>
+<h3 class="h6">Risk and issue update</h3>
+<p class="record-overview-notes">@snapshot.RiskIssueUpdate</p>
+@foreach (var (heading, entries) in new[] { ("Risk register at submission", snapshot.Risks), ("Issue register at submission", snapshot.Issues) })
+{
+    <h4 class="h6">@heading</h4>
+    @if (entries.Count == 0)
+    {
+        <p class="field-note">No records at submission.</p>
+    }
+    else
+    {
+        <div class="table-responsive mb-3" role="region" aria-label="@heading" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Reference</th><th scope="col">Title</th><th scope="col">Rating or severity</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                    @foreach (var entry in entries)
+                    {
+                        <tr><th scope="row">@entry.Reference</th><td>@entry.Title</td><td>@entry.Severity</td><td>@entry.Status</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}

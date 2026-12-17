@@ -1,0 +1,199 @@
+@model InventoryViewModel
+@{
+    ViewData["Title"] = "Resources";
+    var manage = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+    var canRequest = User.IsInRole(Role.Manager) && Model.Projects.Count > 0;
+    var inventoryOnly = ViewData["InventoryOnly"] is true;
+    var availableOnly = ViewData["AvailableOnly"] is true;
+    var inventoryFilters = new Dictionary<string, string>();
+    foreach (var key in new[] { "Search", "Location", "Category" })
+    {
+        if (ViewData[key] is string { Length: > 0 } value)
+            inventoryFilters[key.ToLowerInvariant()] = value;
+    }
+    var projectId = ViewData["ProjectId"] as int?;
+    if (projectId is int id) inventoryFilters["projectId"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    var filtered = availableOnly || projectId.HasValue || new[] { "Search", "Location", "Category" }
+        .Any(key => ViewData[key] is string { Length: > 0 });
+    var totals = new (string Label, string Icon, long Value, string Help, string Filter)[]
+    {
+        ("Available at HQ", "box-seam-fill", Model.Available, "Ready for distribution", "available"),
+        ("Temporary Allocations", "check-circle-fill", Model.TemporaryUnits, "Reserved or issued units", "temporary"),
+        ("Permanent Allocations", "people-fill", Model.PermanentUnits, "Remain with the formation", "permanent"),
+        ("Returns Due", "arrow-counterclockwise", Model.ReturnsDue, "Issued loans due for return", "due"),
+        ("Pending Requests", "gear-fill", Model.PendingRequests, "Awaiting approval", "pending")
+    };
+}
+@if (inventoryOnly) { <a asp-action="Index" class="project-breadcrumb">Back to Resources</a> }
+<header class="page-heading inventory-heading">
+    <div><h1>Resources</h1><p>Manage stock, project allocations and returns across JCF formations.</p></div>
+    <div class="heading-actions">
+        @if (manage)
+        {
+            <a asp-action="Receipt" class="btn btn-outline-secondary"><i class="bi bi-receipt" aria-hidden="true"></i>Record receipt</a>
+            <a asp-action="Create" class="btn btn-outline-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New Resource</a>
+        }
+        @if (canRequest)
+        {
+            <a asp-action="NewRequest" asp-route-projectId="@projectId" class="btn btn-inventory"><i class="bi bi-cart-plus" aria-hidden="true"></i>Request Resource</a>
+        }
+    </div>
+</header>
+<div class="record-summary resource-summary" aria-label="Inventory totals">
+    @foreach (var total in totals)
+    {
+        var isInventory = total.Filter == "available";
+        var cardRoute = isInventory ? new Dictionary<string, string>(inventoryFilters) : new Dictionary<string, string>();
+        if (isInventory)
+        {
+            cardRoute["inventoryOnly"] = "true";
+            cardRoute["availableOnly"] = "true";
+        }
+        else
+        {
+            cardRoute["filter"] = total.Filter;
+            if (inventoryFilters.TryGetValue("projectId", out var projectFilter))
+                cardRoute["projectId"] = projectFilter;
+        }
+        <a class="panel summary-tile resource-summary-link" asp-action="@(isInventory ? "Index" : "Requests")"
+           asp-all-route-data="cardRoute">
+            <i class="bi bi-@total.Icon" aria-hidden="true"></i><span>@total.Label<strong>@total.Value.ToString("N0")</strong><small>@total.Help</small></span>
+        </a>
+    }
+</div>
+<p class="inventory-overview-note"><i class="bi bi-info-circle-fill" aria-hidden="true"></i> <span><strong>Stock workflow.</strong> Allocated counts permanent units. In Use counts temporary units. Both include reserved and issued stock. Record a return when temporary stock comes back.</span></p>
+<div class="resources-scroll" role="region" aria-label="Resources details" tabindex="0">
+<partial name="_Navigation" />
+<div class="inventory-grid @(inventoryOnly ? null : "resource-grid")">
+    <div class="resource-sidebar">
+    <section class="panel" aria-label="Resource inventory">
+        @if (availableOnly) { <header class="panel-heading"><h2>Available at HQ</h2></header> }
+        <form asp-action="Index" method="get" class="directory-filters inventory-filters" aria-label="Filter inventory">
+            @if (inventoryOnly) { <input type="hidden" name="inventoryOnly" value="true" /> }
+            @if (availableOnly) { <input type="hidden" name="availableOnly" value="true" /> }
+            <div><label for="search" class="form-label">Find a resource</label><input id="search" name="search" type="search" class="form-control" value="@ViewData["Search"]" /></div>
+            <div><label for="category" class="form-label">Category</label><select id="category" name="category" class="form-select">
+                <option value="">All categories</option>
+                @foreach (var category in Model.Categories) { <option selected="@(Equals(ViewData["Category"], category))">@category</option> }
+            </select></div>
+            <div><label for="location" class="form-label">Location</label><select id="location" name="location" class="form-select">
+                <option value="">All locations</option>
+                @foreach (var location in Model.Locations) { <option selected="@(Equals(ViewData["Location"], location))">@location</option> }
+            </select></div>
+            <div><label for="projectId" class="form-label">Requested by project</label><select id="projectId" name="projectId" class="form-select">
+                <option value="">All projects</option>
+                @foreach (var project in Model.Projects) { <option value="@project.ProjectID" selected="@(projectId == project.ProjectID)">@project.ProjectName</option> }
+            </select></div>
+            <div class="filter-actions"><button class="btn btn-inventory">Apply filters</button>
+                @if (filtered) { <a asp-action="Index" asp-route-inventoryOnly="@(inventoryOnly ? "true" : null)" class="btn btn-outline-secondary">Clear</a> }
+            </div>
+        </form>
+        @if (Model.Items.Count == 0)
+        {
+            <p class="panel-empty">@(filtered ? "No resources match these filters." : "No resources have been added to the inventory.")</p>
+        }
+        else
+        {
+            <div class="table-responsive panel-table table-scroll stock-inventory-scroll" role="region" aria-label="Stock by resource" tabindex="0">
+                <table class="table mb-0 inventory-table">
+                    <thead><tr><th scope="col">Resource</th><th scope="col">Source</th><th scope="col">HQ Stock</th><th scope="col">Available</th><th scope="col">Allocated</th><th scope="col">In Use</th>
+                        @if (canRequest || manage) { <th scope="col">Actions</th> }</tr></thead>
+                    <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <th scope="row"><span class="inventory-item"><i class="bi bi-box-seam" aria-hidden="true"></i><span>@item.Name<small>@item.Category</small></span></span></th>
+                            <td>HQ</td>
+                            <td>@item.Stock</td><td><span class="status-badge" data-status="Active">@item.Available</span></td>
+                            <td>@Model.UnitsByResource.GetValueOrDefault(item.Id).Permanent</td>
+                            <td>@Model.UnitsByResource.GetValueOrDefault(item.Id).Temporary</td>
+                            @if (canRequest || manage)
+                            {
+                                <td>
+                                    @if (canRequest)
+                                    {
+                                        <a asp-action="NewRequest" asp-route-resourceId="@item.Id" asp-route-projectId="@projectId" class="btn btn-outline-primary" aria-label="Request @item.Name">Request</a>
+                                    }
+                                    @if (manage)
+                                    {
+                                        <a asp-action="AdjustStock" asp-route-id="@item.Id" class="btn btn-outline-secondary" aria-label="Adjust stock for @item.Name">Adjust stock</a>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <footer class="table-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span>@Model.Items.Count @(Model.Items.Count == 1 ? "resource" : "resources") &middot; @Model.Available.ToString("N0") available of @Model.TotalStock.ToString("N0") units</span>
+            <a asp-action="Index" asp-all-route-data="inventoryFilters" asp-route-inventoryOnly="@(inventoryOnly ? null : "true")" class="ms-auto fw-semibold text-decoration-underline">@(inventoryOnly ? "Back to Resources" : "View inventory")</a>
+        </footer>
+    </section>
+    @if (!inventoryOnly)
+    {
+    <section class="panel" aria-labelledby="allocation-preview">
+        <header class="panel-heading"><h2 id="allocation-preview">Project allocation requests</h2><a asp-action="Requests">View requests</a></header>
+        @if (Model.RecentRequests.Count == 0) { <p class="panel-empty">No project requests to show.</p> }
+        else
+        {
+            <div class="table-responsive panel-table" role="region" aria-label="Project allocation requests" tabindex="0">
+                <table class="table mb-0 inventory-table allocation-preview-table">
+                    <thead><tr><th scope="col">Resource / Project</th><th scope="col">Formation</th><th scope="col">Qty</th><th scope="col">Type</th><th scope="col">Return to / Due</th><th scope="col">Status</th></tr></thead>
+                    <tbody>
+                    @foreach (var request in Model.RecentRequests)
+                    {
+                        <tr>
+                            <th scope="row"><span class="inventory-item"><i class="bi bi-box-seam" aria-hidden="true"></i><span>@request.Resource.Name<small><a asp-controller="Projects" asp-action="Details" asp-route-id="@request.ProjectId">@request.Project.ProjectName</a></small></span></span></th>
+                            <td>@request.Project.Division</td><td>@request.Quantity.ToString("N0")</td>
+                            <td><span class="status-badge" data-status="@(request.AllocationType == ResourceAllocationType.Permanent ? "Issued" : "Pending")">@request.AllocationType</span></td>
+                            <td>@(request.Status switch
+                                {
+                                    ResourceRequestStatus.Rejected or ResourceRequestStatus.Cancelled => "Not applicable",
+                                    _ when request.AllocationType == ResourceAllocationType.Permanent => "Not required",
+                                    ResourceRequestStatus.Returned => "HQ",
+                                    _ => request.ReturnDueDate is DateOnly due ? $"HQ · {due:dd MMM yyyy}" : "HQ · No due date"
+                                })</td>
+                            <td><span class="status-badge" data-status="@request.Status">@request.StatusLabel</span></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    }
+    </div>
+    @if (!inventoryOnly && manage)
+    {
+    <aside class="resource-sidebar" aria-label="Inventory activity">
+        <section class="panel">
+            <header class="panel-heading"><h2>Distribution by Formation</h2><a asp-action="Requests" asp-route-returns="true">View issued stock</a></header>
+            @if (Model.FormationStock.Count == 0) { <p class="panel-empty">No issued stock to show for the selected projects.</p> }
+            else
+            {
+                <ul class="report-statuses">
+                    @foreach (var entry in Model.FormationStock)
+                    { <li><span>@entry.Formation</span><strong>@entry.Units.ToString("N0")</strong></li> }
+                </ul>
+            }
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Recent movements</h2><a asp-action="Movements">View history</a></header>
+            @if (Model.RecentMovements.Count == 0) { <p class="panel-empty">No stock movements recorded.</p> }
+            else
+            {
+                <ul class="activity-list">
+                    @foreach (var movement in Model.RecentMovements)
+                    {
+                        <li><div><strong>@movement.Resource.Name</strong><time>@JamaicaTime.FromUtc(movement.RecordedAt).ToString("dd MMM yyyy")</time></div>
+                            <p>@movement.MovementLabel · @movement.Quantity @(movement.Quantity == 1 ? "unit" : "units")</p></li>
+                    }
+                </ul>
+            }
+        </section>
+    </aside>
+    }
+</div>
+</div>

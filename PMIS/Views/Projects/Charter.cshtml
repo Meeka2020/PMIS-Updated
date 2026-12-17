@@ -1,0 +1,97 @@
+@model ProjectCharter
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = "Project Charter";
+    var canDraft = ViewData["CanDraft"] is true;
+}
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-action="Index">Projects</a><span aria-hidden="true">/</span>
+        <span aria-current="page">@ViewData["Title"]</span>
+    </nav>
+    <header class="page-heading">
+        <div><h1>@ViewData["Title"]</h1><p>@Model.Project.ProjectName</p></div>
+        <span class="status-badge" data-status="@Model.Status">@Model.Status</span>
+    </header>
+    <section class="panel p-3 mb-3" aria-label="Project summary">
+        <dl class="overview-grid">
+            <div><dt>Project code</dt><dd>@Model.Project.ProjectCode</dd></div>
+            <div><dt>Project status</dt><dd>@Model.Project.ProjectStatus</dd></div>
+            <div><dt>Start date</dt><dd>@Model.Project.StartDate.ToString("dd/MM/yyyy")</dd></div>
+            <div><dt>End date</dt><dd>@Model.Project.EndDate.ToString("dd/MM/yyyy")</dd></div>
+            <div><dt>Budget</dt><dd>J$ @Model.Project.Budget.ToString("N2")</dd></div>
+            <div><dt>Sponsor</dt><dd>@(ViewData["SponsorName"] ?? "Not selected")</dd></div>
+        </dl>
+        @if (!string.IsNullOrWhiteSpace(Model.Project.Description))
+        {
+            <p class="mb-0">@Model.Project.Description</p>
+        }
+    </section>
+    @if (Model.Status != ProjectCharter.Approved && Model.DecidedAt.HasValue && !string.IsNullOrWhiteSpace(Model.DecisionNote))
+    {
+        <div class="alert alert-warning">
+            <strong>@(Model.Status == ProjectCharter.Rejected ? "Charter rejected" : "Previous rejection")</strong>
+            <p class="mb-1"><strong>Reason for rejection</strong></p>
+            <p class="task-notes mb-1">@Model.DecisionNote</p>
+            @if (canDraft)
+            {
+                <p class="mb-0">Update the charter below, then resubmit it for approval.</p>
+            }
+        </div>
+    }
+    @if (canDraft)
+    {
+        <form asp-action="SaveCharter" asp-route-id="@Model.ProjectId" method="post" class="panel p-3" data-validate>
+            <input asp-for="Version" type="hidden" />
+            <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+            <label asp-for="Content" class="form-label">Charter</label>
+            <textarea asp-for="Content" class="form-control mb-3" rows="8" maxlength="4000"
+                      placeholder="Describe the business need, objectives, scope, expected benefits, and success criteria."></textarea>
+            <label asp-for="ManagerJustification" class="form-label">Manager justification</label>
+            <textarea asp-for="ManagerJustification" class="form-control mb-3" rows="3" maxlength="2000"></textarea>
+            <label asp-for="SponsorId" class="form-label">Project sponsor</label>
+            <select asp-for="SponsorId" asp-items='(IEnumerable<SelectListItem>)ViewData["Sponsors"]!' class="form-select mb-3">
+                <option value="">Choose a sponsor before submitting</option>
+            </select>
+            <div class="heading-actions">
+                <a asp-action="Edit" asp-route-id="@Model.ProjectId" class="btn btn-outline-secondary">Edit project details</a>
+                <button class="btn btn-outline-primary" type="submit" name="operation" value="save">Save charter draft</button>
+                <button class="btn btn-primary" type="submit" name="operation" value="submit">@(Model.DecidedAt.HasValue ? "Resubmit for approval" : "Submit to sponsor")</button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <section class="panel p-3 mb-3">
+            <h2 class="h5">@((Model.Status == ProjectCharter.Approved) ? "Approved charter" : "Charter submitted for review")</h2>
+            <p class="task-notes">@(Model.Content ?? "No charter written yet.")</p>
+            @if (!string.IsNullOrWhiteSpace(Model.ManagerJustification))
+            {
+                <h3 class="h6">Manager justification</h3>
+                <p class="task-notes">@Model.ManagerJustification</p>
+            }
+            @if (Model.Status == ProjectCharter.Submitted)
+            {
+                <p class="mb-0">The project remains in Draft. The assigned sponsor can open it from Projects → Charter reviews.</p>
+            }
+            @if (Model.Status == ProjectCharter.Approved && Model.DecisionNote is { Length: > 0 })
+            {
+                <p class="mb-0">@Model.DecisionNote</p>
+            }
+        </section>
+    }
+    @if (ViewData["CanRecall"] is true)
+    {
+        <form asp-action="ReturnCharterToDraft" asp-route-id="@Model.ProjectId" method="post">
+            <input asp-for="Version" type="hidden" />
+            <button class="btn btn-outline-secondary" type="submit">Return to draft</button>
+        </form>
+    }
+    @if (Model.Status == ProjectCharter.Approved)
+    {
+        <div class="heading-actions">
+            <a asp-action="Index" asp-route-status="Upcoming" class="btn btn-outline-primary">View Upcoming projects</a>
+            <a asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="board" class="btn btn-primary">Open project board</a>
+        </div>
+    }
+</div>

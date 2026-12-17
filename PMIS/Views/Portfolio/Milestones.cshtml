@@ -1,0 +1,121 @@
+@model IReadOnlyList<PortfolioMilestone>
+@{
+    ViewData["Title"] = "Milestones";
+    var projects = (IReadOnlyList<Project>)ViewData["Projects"]!;
+    var counts = (IReadOnlyDictionary<string, int>)ViewData["MilestoneTotals"]!;
+    var totalRows = (int)ViewData["TotalRows"]!;
+    var page = (int)ViewData["Page"]!;
+    var pageSize = (int)ViewData["PageSize"]!;
+    var filters = new Dictionary<string, string>();
+    if (ViewData["ProjectId"] is int projectId) filters["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    if (ViewData["Status"] is string statusFilter && statusFilter.Length > 0) filters["status"] = statusFilter;
+    var targetDate = ViewData["MilestoneTargetDate"] as string;
+    if (targetDate is not null) filters["targetDate"] = targetDate;
+    if (ViewData["Search"] is string search && search.Length > 0) filters["search"] = search;
+    var pagination = new ListPagination(page, totalRows, pageSize, "Milestones", "milestones",
+        filters.ToDictionary(item => item.Key, item => (string?)item.Value), Fragment: "milestone-results");
+    pagination.Filters["pageSize"] = pageSize.ToString();
+    var totals = new (string Label, string Icon, int Count)[]
+    {
+        ("Total milestones", "flag-fill", totalRows),
+        ("Completed", "check-circle-fill", counts.GetValueOrDefault("Completed")),
+        ("In progress", "clock-fill", counts.GetValueOrDefault("In progress")),
+        ("Upcoming", "calendar-event-fill", counts.GetValueOrDefault("Upcoming")),
+        ("Overdue", "exclamation-triangle-fill", counts.GetValueOrDefault("Overdue")),
+        (ProjectTask.OnHoldStatus, "slash-circle-fill", counts.GetValueOrDefault(ProjectTask.OnHoldStatus))
+    };
+}
+<header class="page-heading">
+    <div><h1><i class="bi bi-flag-fill page-icon" aria-hidden="true"></i> Milestones</h1><p>@(ViewData["MilestoneFormation"] is string formation ? $"Project milestones for {formation}" : "Track project milestones and target dates.")</p></div>
+    <div class="heading-actions">
+        <a asp-action="Milestones" asp-all-route-data="filters" asp-route-export="true" asp-route-exportFormat="xlsx" class="btn btn-primary"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Download Excel</a>
+        <a asp-action="Milestones" asp-all-route-data="filters" asp-route-export="true" class="btn btn-outline-primary"><i class="bi bi-download" aria-hidden="true"></i> Export CSV</a>
+        @if (ViewData["ProjectId"] is int selectedProjectId && (User.IsInRole(Role.Manager) || User.IsInRole(Role.CommandingOfficer) || User.IsInRole(Role.Administrator)))
+        {
+            <a asp-controller="Projects" asp-action="EditMilestone" asp-route-id="@selectedProjectId" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add Milestone</a>
+        }
+    </div>
+</header>
+<div class="record-summary" aria-label="Milestone totals">
+    @foreach (var total in totals)
+    {
+        <div class="panel summary-tile"><i class="bi bi-@total.Icon" aria-hidden="true"></i><span><strong>@total.Count</strong>@total.Label
+            @if (total.Label != "Total milestones" && totalRows > 0)
+            {
+                <small class="d-block">@((100m * total.Count / totalRows).ToString("0.#"))%</small>
+            }
+        </span></div>
+    }
+</div>
+<div class="portfolio-scroll" role="region" aria-label="Milestone list and filters" tabindex="0">
+<section class="panel">
+    <nav class="section-tabs" aria-label="Schedule views">
+        <a asp-action="Milestones" aria-current="page">Project milestones</a><a asp-action="Schedule">Task deadlines</a>
+    </nav>
+    <form method="get" asp-action="Milestones" class="directory-filters" aria-label="Filter milestones">
+        <input type="hidden" name="pageSize" value="@pageSize" />
+        <div><label class="form-label" for="milestone-search">Search milestones</label><input class="form-control" type="search" id="milestone-search" name="search" value="@ViewData["Search"]" placeholder="Title, project or owner" /></div>
+        <div><label class="form-label" for="projectId">Project</label><select id="projectId" name="projectId" class="form-select"><option value="">All projects</option>
+            @foreach (var project in projects) { <option value="@project.ProjectID" selected="@(Equals(ViewData["ProjectId"], project.ProjectID))">@project.ProjectName</option> }
+        </select></div>
+        <div><label class="form-label" for="status">Status</label><select id="status" name="status" class="form-select"><option value="">All statuses</option>
+            @foreach (var status in new[] { "Completed", "In progress", ProjectTask.OnHoldStatus, "Upcoming", "Overdue" }) { <option selected="@(Equals(ViewData["Status"], status))">@status</option> }
+        </select></div>
+        <div><label class="form-label" for="targetDate">Target date</label><select id="targetDate" name="targetDate" class="form-select">
+            <option value="">All dates</option>
+            <option value="upcoming" selected="@(targetDate == "upcoming")">Upcoming milestones</option>
+            <option value="soon" selected="@(targetDate == "soon")">Next seven days</option>
+        </select></div>
+        <div class="filter-actions"><button class="btn btn-outline-primary">Apply filters</button>
+            @if (filters.Count > 0) { <a asp-action="Milestones" class="btn btn-outline-secondary">Clear filters</a> }
+        </div>
+    </form>
+    @if (Model.Count == 0) { <p class="panel-empty">No project milestones match these filters.</p> }
+    else
+    {
+        <div id="milestone-results" class="table-responsive panel-table table-scroll" role="region" aria-label="Project milestones" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Milestone</th><th scope="col">Project</th><th scope="col">Target date</th><th scope="col">Status</th><th scope="col">Milestone progress</th><th scope="col">Owner</th><th scope="col">Actions</th></tr></thead>
+                <tbody>@foreach (var milestone in Model)
+                {
+                    <tr>
+                        <td>@milestone.Title</td><td><a asp-controller="Projects" asp-action="Details" asp-route-id="@milestone.ProjectId">@milestone.ProjectName</a></td>
+                        <td class="date"><time datetime="@milestone.TargetDate.ToString("yyyy-MM-dd")">@milestone.TargetDate.ToString("dd MMM yyyy")</time></td>
+                        <td><span class="status-badge" data-status="@milestone.Status">@milestone.Status</span></td>
+                        <td>
+                            @if (milestone.Progress is decimal progress)
+                            {
+                                <div class="milestone-owner-progress">
+                                    <strong>@progress.ToString("0.##")%</strong>
+                                    <progress max="100" value="@progress.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Linked task completion for @milestone.Title"></progress>
+                                </div>
+                                <small class="record-code">@milestone.CompletedTasks of @milestone.TaskCount tasks completed</small>
+                            }
+                            else
+                            {
+                                <span>No linked tasks</span>
+                            }
+                        </td>
+                        <td><span class="user-name"><span class="mini-avatar" aria-hidden="true">@char.ToUpperInvariant(milestone.Owner.FirstOrDefault())</span>@milestone.Owner</span></td>
+                        <td>
+                            <a asp-controller="Projects" asp-action="Details" asp-route-id="@milestone.ProjectId" asp-route-view="milestones"
+                               asp-route-milestoneId="@milestone.MilestoneId" asp-fragment="@($"milestone-{milestone.MilestoneId}")">View milestone</a>
+                        </td>
+                    </tr>
+                }</tbody>
+            </table>
+        </div>
+        <partial name="_ListPagination" model="pagination" />
+        <div class="table-footer d-flex justify-content-end">
+            <form method="get" asp-action="Milestones" class="milestone-page-size">
+                @foreach (var filter in filters) { <input type="hidden" name="@filter.Key" value="@filter.Value" /> }
+                <label for="milestone-page-size" class="text-nowrap">Rows per page</label>
+                <select id="milestone-page-size" name="pageSize" class="form-select form-select-sm">
+                    @foreach (var size in new[] { 5, 10, 25, 50 }) { <option value="@size" selected="@(size == pageSize)">@size</option> }
+                </select>
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Apply</button>
+            </form>
+        </div>
+    }
+</section>
+</div>

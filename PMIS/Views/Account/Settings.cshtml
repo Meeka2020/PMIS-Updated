@@ -1,0 +1,34 @@
+@model WorkspaceSettings
+@{ ViewData["Title"] = "Permissions and settings"; }
+<header class="page-heading">
+    <div><h1>Permissions and settings</h1><p>Manage team permissions and defaults for new projects.</p></div>
+    <a asp-action="Users">Back to Administration</a>
+</header>
+<form method="post" asp-action="Settings" class="editor">
+    <input asp-for="Version" type="hidden" />
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+    <fieldset class="record-edit-card mb-3">
+        <legend>Project Team Member permissions</legend>
+        <div class="record-edit-fields">
+            <div class="form-check mb-2"><input asp-for="TeamCanSubmitDeliverables" class="form-check-input" /><label asp-for="TeamCanSubmitDeliverables" class="form-check-label"></label></div>
+            <div class="form-check"><input asp-for="TeamCanLogTaskIssues" class="form-check-input" /><label asp-for="TeamCanLogTaskIssues" class="form-check-label"></label></div>
+        </div>
+    </fieldset>
+    <fieldset class="record-edit-card mb-3">
+        <legend>Project defaults</legend>
+        <div class="record-edit-fields">
+            <label asp-for="DefaultTaskAssigneeLimit" class="form-label"></label>
+            <input asp-for="DefaultTaskAssigneeLimit" class="form-control" min="1" max="50" />
+            <p class="field-note mb-0">Applies to new projects.</p>
+        </div>
+    </fieldset>
+    <button class="btn btn-primary" type="submit">Save settings</button>
+    @if (Model.UpdatedAt is DateTime updatedAt)
+    {
+        var localTime = JamaicaTime.FromUtc(updatedAt);
+        <p class="field-note mt-3 mb-0">
+            Last updated <time datetime="@localTime.ToString("o")">@localTime.ToString("dd MMM yyyy HH:mm") Jamaica time</time>
+            @if (ViewData["SettingsUpdatedBy"] is string name) { <span>by @name</span> }
+        </p>
+    }
+</form>

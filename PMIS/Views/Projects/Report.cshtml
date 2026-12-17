@@ -1,0 +1,136 @@
+﻿@model IReadOnlyList<Project>
+@{
+    ViewData["Title"] = "Reports";
+    var canOpenReportSources = ViewData["CanOpenReportSources"] is true;
+    var printAll = ViewData["PrintAll"] is true;
+    var totals = (IReadOnlyDictionary<string, (int Count, decimal Budget)>)ViewData["FormationTotals"]!;
+    var statuses = (IReadOnlyDictionary<string, int>)ViewData["ReportStatuses"]!;
+    var divisions = Model.GroupBy(project => project.Division, StringComparer.OrdinalIgnoreCase);
+    var total = (int)ViewData["ReportTotal"]!;
+    var page = (int)ViewData["ReportPage"]!;
+    var pageSize = (int)ViewData["ReportPageSize"]!;
+    var canManageInventory = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+
+    var reports = new (string Name, string Description, string Source, string Controller, string Action, object? Parameters)[]
+    {
+        ("Project status report", "Project health, progress and budgets by formation", "Project records", "Projects", "Report", null),
+        ("Resource inventory", "Available, allocated and issued stock by location", "Inventory records", "Resources", "Index", null),
+        ("Project risk notes", "Risks reported in weekly project updates", "Weekly updates", "Portfolio", "Risks", new { view = "history" }),
+        ("Project issue notes", "Issues reported in weekly project updates", "Weekly updates", "Portfolio", "Issues", new { history = true }),
+        ("Milestone summary", "Target dates and completion status by project", "Project milestones", "Portfolio", "Milestones", null)
+    }.Where(report => canManageInventory || report.Controller != "Resources").ToArray();
+    var libraryPage = Math.Clamp((int)ViewData["RequestedLibraryPage"]!, 1,
+        Math.Max(1, (int)Math.Ceiling((double)reports.Length / pageSize)));
+}
+<header class="page-heading">
+    <div><h1>Reports</h1><p>Review project health, progress and budget by formation.</p></div>
+    @if (printAll)
+    {
+        <button type="button" class="btn btn-primary d-print-none" onclick="window.print()"><i class="bi bi-printer" aria-hidden="true"></i> Print report</button>
+    }
+    else
+    {
+        <a asp-action="Report" asp-route-printAll="true" class="btn btn-primary d-print-none"><i class="bi bi-printer" aria-hidden="true"></i> Print full report</a>
+    }
+</header>
+<div class="record-summary">
+    <div class="panel summary-tile"><i class="bi bi-folder-fill" aria-hidden="true"></i><span><strong>@total</strong>Projects</span></div>
+    <div class="panel summary-tile"><i class="bi bi-diagram-3-fill" aria-hidden="true"></i><span><strong>@totals.Count</strong>Formations</span></div>
+    <div class="panel summary-tile"><i class="bi bi-check-circle-fill" aria-hidden="true"></i><span><strong>@statuses.GetValueOrDefault("Completed")</strong>Completed</span></div>
+    <div class="panel summary-tile"><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span><strong>@statuses.GetValueOrDefault("Delayed")</strong>Delayed</span></div>
+</div>
+@if (canOpenReportSources && !printAll)
+{
+    <section class="panel report-library d-print-none" id="report-library">
+        <header class="panel-heading"><h2><i class="bi bi-folder2-open" aria-hidden="true"></i>Report library</h2></header>
+        <div class="table-responsive panel-table" role="region" aria-label="Report library" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Report name</th><th scope="col">Description</th><th scope="col">Source</th></tr></thead>
+                <tbody>
+                @foreach (var report in reports.Skip((libraryPage - 1) * pageSize).Take(pageSize))
+                {
+                    var url = report.Parameters is null && report.Controller == "Projects"
+                        ? Url.Action("Report", "Projects", new { page, libraryPage }, null, null, "project-status-report")
+                        : Url.Action(report.Action, report.Controller, report.Parameters);
+                    <tr><td><a href="@url">@report.Name</a></td><td>@report.Description</td><td>@report.Source</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_ReportPagination" model="(page, libraryPage, reports.Length, pageSize, true)" />
+    </section>
+}
+<section class="panel" id="project-status-report" tabindex="-1">
+    <header class="panel-heading"><h2><i class="bi bi-file-earmark-bar-graph-fill" aria-hidden="true"></i>Project status report</h2><span class="text-muted">Current portfolio</span></header>
+    @if (Model.Count == 0) { <p class="panel-empty">No projects are available for this report.</p> }
+    @foreach (var division in divisions)
+    {
+        var formation = totals.GetValueOrDefault(division.Key, (Count: division.Count(), Budget: division.Sum(project => project.Budget)));
+        var shownCount = division.Count();
+        var shownBudget = division.Sum(project => project.Budget);
+        <div class="report-division">
+            <h3>@division.Key</h3>
+            <p>@shownCount @(shownCount == 1 ? "project" : "projects") shown · Planned budget shown J$ @shownBudget.ToString("N2")</p>
+            @if (shownCount < formation.Count)
+            {
+                <p>Formation total across all pages · @formation.Count projects · J$ @formation.Budget.ToString("N2")</p>
+            }
+        </div>
+        <div class="table-responsive panel-table" role="region" aria-label="@division.Key project status" tabindex="0">
+            <table class="table mb-0 project-status-table">
+                <colgroup><col class="report-project-column" /><col /><col /><col /><col class="report-budget-column" /></colgroup>
+                <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">End date</th><th scope="col" class="text-end">Planned budget (J$)</th></tr></thead>
+                <tbody>
+                @foreach (var project in division)
+                {
+                    <tr>
+                        <td>
+                            @if (canOpenReportSources)
+                            {
+                                <a asp-action="Details" asp-route-id="@project.ProjectID">@project.ProjectName</a>
+                            }
+                            else
+                            {
+                                @project.ProjectName
+                            }
+                            <small class="record-code">@project.ProjectCode</small>
+                        </td>
+                        <td><span class="status-badge" data-status="@project.ProjectStatus">@project.ProjectStatus</span></td>
+                        <td>@project.TaskProgress.ToString("0.##")%</td>
+                        <td class="date">@project.EndDate.ToString("dd MMM yyyy")</td>
+                        <td class="text-end">@project.Budget.ToString("N2")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (!printAll && total > 0)
+    {
+        <partial name="_ReportPagination" model="(page, libraryPage, total, pageSize, false)" />
+    }
+</section>
+@if (totals.Count > 0)
+{
+    var maxCount = totals.Values.Max(formation => formation.Count);
+    <div class="dashboard-row report-charts">
+        <section class="panel">
+            <header class="panel-heading"><h2>Projects by formation</h2></header>
+            <div class="division-chart">
+            @foreach (var (name, formation) in totals.OrderBy(entry => entry.Key))
+            {
+                <div class="division-bar"><span>@name</span><div class="bar-track" aria-hidden="true"><span data-status="Active" style="width:@((100m * formation.Count / maxCount).ToString(System.Globalization.CultureInfo.InvariantCulture))%"></span></div><strong>@formation.Count</strong></div>
+            }
+            </div>
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Project status</h2></header>
+            <ul class="report-statuses">
+            @foreach (var status in Project.Statuses)
+            {
+                <li><span class="status-badge" data-status="@status">@status</span><strong>@statuses.GetValueOrDefault(status)</strong></li>
+            }
+            </ul>
+        </section>
+    </div>
+}

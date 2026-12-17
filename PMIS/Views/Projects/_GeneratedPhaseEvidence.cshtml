@@ -1,0 +1,136 @@
+@model GeneratedPhaseEvidence
+@{
+    var completedMilestones = Model.Milestones.Count(item => item.Status == ProjectTask.CompletedStatus);
+    var completedTasks = Model.Tasks.Count(item => item.Status == ProjectTask.CompletedStatus);
+    var completion = Model.Tasks.Count == 0 ? 0m : 100m * completedTasks / Model.Tasks.Count;
+    var reserved = Model.Resources.Where(item => item.Status == ResourceRequestStatus.Approved).Sum(item => (long)item.Quantity);
+    var issued = Model.Resources.Where(item => item.Status == ResourceRequestStatus.Issued).Sum(item => (long)item.Quantity);
+    var pending = Model.Resources.Count(item => item.Status == ResourceRequestStatus.Pending);
+    var openRisks = Model.Risks.Count(item => item.Status != nameof(RiskStatus.Closed));
+    var openIssues = Model.Issues.Count(item => item.Status is nameof(IssueStatus.Open) or "In progress");
+    var complete = Model.Requirements.Count(item => item.Complete);
+}
+<h3 class="h5">Phase evidence summary</h3>
+<p>@Model.Summary</p>
+<h4 class="h6">Evidence completeness</h4>
+<dl class="row g-2 mb-3">
+    <div class="col-md-6 col-xl-4">
+        <dt>Completed milestones</dt>
+        <dd class="mb-0">@(Model.Milestones.Count == 0 ? "No milestones recorded" : $"{completedMilestones} of {Model.Milestones.Count} completed") · @Model.WorkScope</dd>
+        @if (Model.ProjectWork is { } projectMilestones)
+        {
+            <dd class="field-note mb-0">Entire project · @projectMilestones.CompletedMilestones of @projectMilestones.Milestones completed</dd>
+        }
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <dt>Task completion</dt>
+        <dd class="mb-0">@(Model.Tasks.Count == 0 ? "No tasks recorded" : $"{completedTasks} of {Model.Tasks.Count} completed ({completion:0.#}%)") · @Model.WorkScope</dd>
+        @if (Model.Tasks.Count > 0)
+        {
+            <dd class="field-note mb-0">@Model.Tasks.Count(item => item.Status == "In Progress") in progress · @Model.Tasks.Count(item => item.Status == ProjectTask.OnHoldStatus) on hold · @Model.Tasks.Count(item => item.Status == "Not Started") not started</dd>
+        }
+        @if (Model.ProjectWork is { } projectTasks)
+        {
+            <dd class="field-note mb-0">Entire project · @projectTasks.CompletedTasks of @projectTasks.Tasks completed</dd>
+            @if (projectTasks.UnassignedTasks > 0)
+            {
+                <dd class="field-note mb-0">No phase · @projectTasks.CompletedUnassignedTasks of @projectTasks.UnassignedTasks completed</dd>
+            }
+        }
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <dt>Assigned resources</dt>
+        <dd class="mb-0">@reserved units reserved · @issued issued · @pending requests pending</dd>
+        @if (Model.AllocatedHours.HasValue || Model.AvailableHours.HasValue)
+        {
+            <dd class="field-note mb-0">Hours allocated @(Model.AllocatedHours?.ToString("N2") ?? "unrecorded") · available @(Model.AvailableHours?.ToString("N2") ?? "unrecorded")</dd>
+        }
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <dt>Budget status</dt>
+        <dd class="mb-0">Planned J$ @Model.PlannedBudget.ToString("N2")</dd>
+        @if (Model.ActualCost is decimal actual)
+        {
+            var variance = actual - Model.PlannedBudget;
+            <dd class="field-note mb-0">Actual J$ @actual.ToString("N2") · @(variance > 0 ? $"Over budget by J$ {variance:N2}" : variance < 0 ? $"Under budget by J$ {-variance:N2}" : "On budget")</dd>
+        }
+        else
+        {
+            <dd class="field-note mb-0">Actual cost unrecorded</dd>
+        }
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <dt>Risk status</dt>
+        <dd class="mb-0">@openRisks not closed · @(Model.Risks.Count - openRisks) closed</dd>
+        <dd class="field-note mb-0">@(Model.LastRiskAssessmentAt is DateTime assessed ? $"Last assessed {JamaicaTime.FromUtc(assessed):dd MMM yyyy}" : "No assessment run recorded")</dd>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <dt>Issue status</dt>
+        <dd class="mb-0">@openIssues unresolved · @(Model.Issues.Count - openIssues) resolved or closed</dd>
+    </div>
+    <div class="col-12">
+        <dt>Latest project update</dt>
+        @if (Model.LatestUpdate is { } update)
+        {
+            <dd class="mb-1"><time datetime="@update.UpdatedOn.ToString("yyyy-MM-dd")">@update.UpdatedOn.ToString("dd MMM yyyy")</time></dd>
+            <dd class="record-overview-notes mb-0">@update.Highlights</dd>
+        }
+        else
+        {
+            <dd class="mb-0">No weekly update recorded</dd>
+        }
+    </div>
+</dl>
+<h4 class="h6">Phase requirements</h4>
+<p class="field-note">@complete of @Model.Requirements.Count requirements met</p>
+<ul class="list-unstyled mb-3">
+    @foreach (var item in Model.Requirements)
+    {
+        <li class="mb-1">
+            <i class="bi @(item.Complete ? "bi-check-circle-fill text-success" : "bi-circle text-secondary") me-1" aria-hidden="true"></i>
+            <span class="visually-hidden">@(item.Complete ? "Met" : "Outstanding")</span>
+            <strong>@item.Label</strong> · @item.Result
+        </li>
+    }
+</ul>
+<details class="mb-3">
+    <summary class="fw-semibold">Supporting project records</summary>
+    <h5 class="h6 mt-2">Milestones and linked tasks</h5>
+    @if (Model.Milestones.Count == 0) { <p class="field-note">No milestones recorded for this scope.</p> }
+    <ul>
+        @foreach (var item in Model.Milestones)
+        { <li>@item.Title · @item.TargetDate.ToString("dd MMM yyyy") · @item.Status · @item.CompletedTasks of @item.LinkedTasks linked tasks completed</li> }
+    </ul>
+    <h5 class="h6">Tasks</h5>
+    @if (Model.Tasks.Count == 0) { <p class="field-note">No tasks recorded for this scope.</p> }
+    <ul>
+        @foreach (var item in Model.Tasks)
+        { <li>@item.Reference · @item.Subject · @item.Status</li> }
+    </ul>
+    <h5 class="h6">Resource requests and allocations</h5>
+    @if (Model.Resources.Count == 0) { <p class="field-note">No resource requests recorded.</p> }
+    <ul>
+        @foreach (var item in Model.Resources)
+        { <li>@item.Name · @item.Quantity units · @item.AllocationType · @(item.Status == ResourceRequestStatus.Approved ? "Reserved" : item.Status.ToString())</li> }
+    </ul>
+    @foreach (var (label, records) in new[] { ("Risk register", Model.Risks), ("Issue register", Model.Issues) })
+    {
+        <h5 class="h6">@label</h5>
+        @if (records.Count == 0) { <p class="field-note">No records.</p> }
+        <ul>
+            @foreach (var item in records)
+            { <li>@item.Reference · @item.Title · @item.Severity · @item.Status</li> }
+        </ul>
+    }
+    @if (Model.LatestUpdate is { } latest)
+    {
+        foreach (var (label, note) in new[] { ("Weekly risk notes", latest.Risks), ("Weekly issue notes", latest.Issues), ("Next steps", latest.NextSteps) })
+        {
+            if (!string.IsNullOrWhiteSpace(note))
+            {
+                <h5 class="h6">@label</h5>
+                <p class="record-overview-notes">@note</p>
+            }
+        }
+    }
+</details>

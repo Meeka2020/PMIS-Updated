@@ -1,0 +1,18 @@
+@model Project
+@{ ViewData["Title"] = "Edit Project"; }
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-controller="Dashboard" asp-action="Index" aria-label="Dashboard"><i class="bi bi-house-door" aria-hidden="true"></i></a>
+        <span aria-hidden="true">/</span><a asp-action="Index">Projects</a><span aria-hidden="true">/</span>
+        <a asp-action="Details" asp-route-id="@Model.ProjectID">@Model.ProjectCode</a>
+        <span aria-hidden="true">/</span><span aria-current="page">@ViewData["Title"]</span>
+    </nav>
+    <header class="project-create-heading">
+        <span class="project-create-icon" aria-hidden="true"><i class="bi bi-pencil-square"></i></span>
+        <div><h1>@ViewData["Title"]</h1><p>Update project details, ownership, and schedule.</p></div>
+    </header>
+    <partial name="_Form" model="Model" />
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

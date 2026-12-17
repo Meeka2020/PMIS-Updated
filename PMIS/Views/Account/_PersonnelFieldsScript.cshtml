@@ -1,0 +1,28 @@
+﻿<script>
+        const personnelType = document.getElementById('PersonnelType');
+        const personnelNumberLabel = document.querySelector('label[for="PersonnelNumber"]');
+        const personnelNumber = document.getElementById('PersonnelNumber');
+        const policeRankField = document.getElementById('police-rank-field');
+        const policeRank = document.getElementById('PoliceRank');
+        function updatePersonnelFields() {
+            const isOfficer = personnelType.value === '@((int)PersonnelType.PoliceOfficer)';
+            const isCivilian = personnelType.value === '@((int)PersonnelType.Civilian)';
+            policeRankField.hidden = !isOfficer;
+            policeRank.disabled = !isOfficer;
+            policeRank.required = isOfficer;
+            personnelNumberLabel.textContent = isOfficer
+                ? 'Regulation number'
+                : isCivilian ? 'Employment number' : 'Personnel number';
+            if (isCivilian) {
+                personnelNumber.inputMode = 'numeric';
+                personnelNumber.pattern = '[0-9]{5}';
+                personnelNumber.title = 'Enter a five-digit employment number.';
+            } else {
+                personnelNumber.removeAttribute('inputmode');
+                personnelNumber.removeAttribute('pattern');
+                personnelNumber.removeAttribute('title');
+            }
+        }
+        personnelType.addEventListener('change', updatePersonnelFields);
+        updatePersonnelFields();
+    </script>

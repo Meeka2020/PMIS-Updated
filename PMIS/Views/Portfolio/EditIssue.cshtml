@@ -1,0 +1,90 @@
+﻿@model IssueForm
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    var issue = ViewData["Issue"] as ProjectIssue;
+    ViewData["Title"] = issue is null ? "Report Issue" : "Update Issue";
+    var statuses = Html.GetEnumSelectList<IssueStatus>().ToList();
+    statuses.Single(item => item.Value == ((int)IssueStatus.InProgress).ToString()).Text = "In progress";
+}
+<div class="project-page scroll-editor-page">
+<nav class="project-breadcrumb" aria-label="Breadcrumb">
+    <a asp-action="Issues"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Issues</a>
+</nav>
+<header class="project-create-heading">
+    <span class="project-create-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle"></i></span>
+    <div><h1>@ViewData["Title"]</h1>@if (issue is not null) { <p>Issue #@issue.Id · @issue.Title</p> }</div>
+</header>
+<div class="portfolio-scroll portfolio-scroll-edge" role="region" aria-label="Issue form and update history" tabindex="0">
+<form method="post" asp-action="EditIssue" asp-route-id="@issue?.Id" class="record-editor issue-editor @(issue is null ? "issue-editor-new" : null)" data-validate>
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+    <input asp-for="Version" type="hidden" />
+    <div class="record-edit-grid">
+        <div class="record-edit-main">
+    <fieldset class="record-edit-card">
+        <legend>Issue details</legend>
+        <div class="record-edit-fields"><div class="row g-3">
+        @if (issue is not null)
+        {
+            <dl class="col-12 mb-0">
+                <dt>Reported by</dt>
+                <dd class="mb-0">@ViewData["IssueReporter"]</dd>
+            </dl>
+        }
+        <div class="col-md-6">
+            <label asp-for="ProjectId" class="form-label"></label>
+            @if (issue is not null) { <input type="hidden" name="ProjectId" value="@issue.ProjectId" /> }
+            <select asp-for="ProjectId" asp-items='(SelectList)ViewData["Projects"]!' class="form-select" disabled="@(issue is not null)"><option value="">Choose a project</option></select>
+            <span asp-validation-for="ProjectId" class="text-danger"></span>
+        </div>
+        <div class="col-md-6"><label asp-for="Title" class="form-label"></label><input asp-for="Title" class="form-control" /><span asp-validation-for="Title" class="text-danger"></span></div>
+        <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="@(issue is null ? 5 : 3)"></textarea><span asp-validation-for="Description" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="Severity" class="form-label"></label><select asp-for="Severity" asp-items="Html.GetEnumSelectList<IssueSeverity>()" class="form-select"></select><span asp-validation-for="Severity" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="Status" class="form-label"></label><select asp-for="Status" asp-items="statuses" class="form-select"></select><span asp-validation-for="Status" class="text-danger"></span></div>
+        </div></div>
+    </fieldset>
+    <fieldset class="record-edit-card">
+        <legend>Resolution and follow-up</legend>
+        <div class="record-edit-fields"><div class="row g-3">
+        <div class="col-12">
+            <label asp-for="DueDate" class="form-label"></label>
+            <div class="project-date-input" data-project-date>
+                <input asp-for="DueDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
+                       class="form-control" required aria-describedby="issue-date-help issue-date-error" />
+                <span class="project-date-picker" hidden>
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    <input type="date" aria-label="Choose resolution due date from calendar" />
+                </span>
+            </div>
+            <small id="issue-date-help" class="field-note">Use day/month/year. PMIS marks open and in-progress issues Overdue after this date passes.</small>
+            <span asp-validation-for="DueDate" id="issue-date-error" class="text-danger"></span>
+        </div>
+        <div class="col-md-6"><label asp-for="Impact" class="form-label"></label><textarea asp-for="Impact" class="form-control" rows="3"></textarea><span asp-validation-for="Impact" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="ActionPlan" class="form-label"></label><textarea asp-for="ActionPlan" class="form-control" rows="3"></textarea><span asp-validation-for="ActionPlan" class="text-danger"></span></div>
+        <div class="col-12"><label asp-for="RiskUpdateId" class="form-label"></label><select asp-for="RiskUpdateId" asp-items='(IEnumerable<SelectListItem>)ViewData["RiskUpdates"]!' class="form-select"><option value="">No linked risk update</option></select><span asp-validation-for="RiskUpdateId" class="text-danger"></span></div>
+        <div class="col-12"><label asp-for="Note" class="form-label"></label><textarea asp-for="Note" class="form-control" rows="2"></textarea><span asp-validation-for="Note" class="text-danger"></span></div>
+        </div></div>
+    </fieldset>
+        </div>
+@if (issue is not null)
+{
+    <aside class="panel record-overview align-self-start" aria-labelledby="issue-history-heading">
+        <header class="panel-heading"><h2 id="issue-history-heading"><i class="bi bi-clock-history" aria-hidden="true"></i> Update history</h2></header>
+        <ul class="list-group list-group-flush">
+            @foreach (var update in issue.History.OrderByDescending(u => u.PostedAt).ThenByDescending(u => u.Id))
+            {
+                <li class="list-group-item"><strong>@update.Author</strong> <small>@update.PostedAt.ToString("dd MMM yyyy HH:mm") UTC</small><p class="mb-0">@update.Note</p></li>
+            }
+        </ul>
+    </aside>
+}
+    </div>
+    <div class="editor-actions record-edit-actions">
+        <a asp-action="Issues" class="btn btn-outline-secondary">Cancel</a>
+        <button class="btn btn-primary" type="submit">@(issue is null ? "Report issue" : "Save issue")</button>
+    </div>
+</form>
+</div>
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

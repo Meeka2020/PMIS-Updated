@@ -1,0 +1,313 @@
+@model DashboardViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Dashboard";
+    var teamMember = Role.IsTaskContributor(User) && !Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var projects = Model.Projects.Select(item => item.Project).ToList();
+    var scheduleStatuses = Model.Projects.ToDictionary(item => item.Project.ProjectID, item => item.ScheduleStatus ?? item.Project.ProjectStatus);
+    string StatusOf(Project project) => scheduleStatuses[project.ProjectID];
+    var counts = projects.GroupBy(StatusOf).ToDictionary(group => group.Key, group => group.Count());
+    var metrics = new (string Label, string? Status, int Value, string Icon, string Tone)[]
+    {
+        ("Total projects", null, projects.Count, "layers", "blue"),
+        ("Active projects", "Active", counts.GetValueOrDefault("Active"), "play-circle", "green"),
+        ("Delayed projects", "Delayed", counts.GetValueOrDefault("Delayed"), "exclamation-triangle", "red"),
+        ("Completed projects", "Completed", counts.GetValueOrDefault("Completed"), "check-circle", "slate"),
+        ("Upcoming projects", "Upcoming", counts.GetValueOrDefault("Upcoming"), "calendar-event", "violet")
+    };
+    var divisions = projects.GroupBy(project => project.Division).OrderBy(group => group.Key).ToArray();
+    var maxDivision = Math.Max(1, divisions.Select(group => group.Count()).DefaultIfEmpty().Max());
+    var today = DateTime.Today;
+    var start = new DateTime(today.Year, today.Month, 1);
+    var end = start.AddMonths(6);
+    var length = (end - start).TotalDays;
+    var timelineProjects = projects.Where(project => project.StartDate < end && project.EndDate >= start)
+        .OrderBy(project => project.StartDate).ThenBy(project => project.ProjectID).ToArray();
+    var timelinePagination = new ListPagination(ViewData["TimelinePage"] is int page ? page : 1,
+        timelineProjects.Length, 8, "Index", "projects", new(), "timelinePage", "project-timeline");
+    var timeline = timelineProjects.Skip(timelinePagination.Offset).Take(timelinePagination.PageSize).ToArray();
+    var timelineMilestones = Model.UpcomingMilestones.Where(item => item.TargetDate >= start && item.TargetDate < end)
+        .ToLookup(item => item.ProjectId);
+    var activeEnd = projects.Count == 0 ? 0 : 100m * metrics[1].Value / projects.Count;
+    var delayedEnd = projects.Count == 0 ? 0 : activeEnd + 100m * metrics[2].Value / projects.Count;
+    var completedEnd = projects.Count == 0 ? 0 : delayedEnd + 100m * metrics[3].Value / projects.Count;
+    var upcomingEnd = projects.Count == 0 ? 0 : completedEnd + 100m * metrics[4].Value / projects.Count;
+    var draftEnd = projects.Count == 0 ? 0 : upcomingEnd + 100m * counts.GetValueOrDefault("Draft") / projects.Count;
+    var ring = $"--active-end:{activeEnd.ToString(CultureInfo.InvariantCulture)}%;--delayed-end:{delayedEnd.ToString(CultureInfo.InvariantCulture)}%;--completed-end:{completedEnd.ToString(CultureInfo.InvariantCulture)}%;--upcoming-end:{upcomingEnd.ToString(CultureInfo.InvariantCulture)}%;--draft-end:{draftEnd.ToString(CultureInfo.InvariantCulture)}%";
+}
+<header class="page-heading dashboard-heading">
+    <div><h1>Project Dashboard</h1><p>Project Management Information System</p></div>
+    <div class="heading-actions">
+        <time class="dashboard-date" datetime="@today.ToString("yyyy-MM-dd")"><i class="bi bi-calendar3" aria-hidden="true"></i>@today.ToString("d MMM yyyy")</time>
+        @if (Role.DepartmentManagers.Split(',').Any(User.IsInRole))
+        {
+            <a asp-controller="Projects" asp-action="Create" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New project</a>
+        }
+    </div>
+</header>
+
+<div class="simple-dashboard scroll-editor-page" id="portfolio">
+    <section class="stat-grid" aria-label="Project totals">
+        @foreach (var metric in metrics)
+        {
+            <a asp-controller="Projects" asp-action="Index" asp-route-status="@metric.Status" class="stat-tile" data-tone="@metric.Tone">
+                <span class="stat-icon"><i class="bi bi-@metric.Icon" aria-hidden="true"></i></span>
+                <span><strong>@metric.Value</strong><span class="stat-label">@metric.Label</span></span>
+            </a>
+        }
+    </section>
+    <div class="portfolio-scroll dashboard-results" role="region" aria-label="Dashboard results" tabindex="0">
+    <div class="dashboard-overview">
+    <section class="panel overview-card" aria-labelledby="portfolio-health">
+        <header class="panel-heading"><h2 id="portfolio-health"><i class="bi bi-bar-chart-fill" aria-hidden="true"></i>Portfolio health</h2></header>
+        <div class="health-body">
+            <div class="health-ring @(projects.Count == 0 ? "is-empty" : null)" style="@ring" aria-label="@activeEnd.ToString("0") percent on track"><span>@activeEnd.ToString("0")%<small>On track</small></span></div>
+            <ul class="health-legend">
+                @foreach (var metric in metrics.Skip(1).Where(metric => metric.Value > 0 || projects.Count == 0))
+                {
+                    <li><span class="status-dot" data-status="@metric.Status"></span>@PortfolioDisplay.Health(metric.Status!)<strong>@metric.Value</strong></li>
+                }
+                @if (counts.GetValueOrDefault("Draft") > 0)
+                {
+                    <li><span class="status-dot" data-status="Draft"></span>Draft<strong>@counts["Draft"]</strong></li>
+                }
+                @if (counts.TryGetValue(Project.CancelledStatus, out var cancelledCount))
+                {
+                    <li><span class="status-dot" data-status="Cancelled"></span>Cancelled<strong>@cancelledCount</strong></li>
+                }
+            </ul>
+        </div>
+    </section>
+    <section class="panel overview-card" aria-labelledby="assigned-work">
+        <header class="panel-heading">
+            <h2 id="assigned-work"><i class="bi bi-people-fill" aria-hidden="true"></i>Team workload</h2>
+            @if (teamMember) { <a asp-controller="Tasks" asp-action="Index">View tasks</a> }
+            else if (Role.InventoryManagers.Split(',').Any(User.IsInRole)) { <a asp-controller="Portfolio" asp-action="Resources">View resources</a> }
+            else if (User.IsInRole(Role.Manager)) { <a asp-controller="Resources" asp-action="Requests">View resource requests</a> }
+        </header>
+        <div class="health-body workload-health">
+            @{
+                var percent = Model.AssignedTasks == 0 ? 0 : 100m * Model.CompletedTasks / Model.AssignedTasks;
+                var stop = percent.ToString(CultureInfo.InvariantCulture) + "%";
+            }
+            <div class="health-ring workload-ring @(Model.AssignedTasks == 0 ? "is-empty" : null)" style="--completed:@stop" aria-hidden="true"><span>@percent.ToString("0")%<small>Completed</small></span></div>
+            <ul class="health-legend"><li><span class="status-dot workload-done"></span>Completed<strong>@Model.CompletedTasks</strong></li><li><span class="status-dot workload-open"></span>Open<strong>@(Model.AssignedTasks - Model.CompletedTasks)</strong></li></ul>
+        </div>
+    </section>
+    <section class="panel overview-card executive-alerts" aria-labelledby="executive-alerts">
+        @{
+            var delayed = counts.GetValueOrDefault("Delayed");
+            var onHold = Model.OnHoldTasks;
+            var dueSoon = Model.MilestonesDueSoon;
+        }
+        <header class="panel-heading">
+            <h2 id="executive-alerts"><i class="bi bi-bell-fill" aria-hidden="true"></i>Executive alerts</h2>
+            @if (delayed > 0) { <span class="status-badge" data-status="Delayed">@delayed delayed</span> }
+        </header>
+        <ul class="alert-list">
+            @foreach (var alert in Model.DecisionAlerts)
+            {
+                <li data-alert="delayed">
+                    <a asp-controller="Projects" asp-action="@alert.Action" asp-route-id="@alert.ProjectId">
+                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                        <span><strong>@alert.Heading · @alert.ProjectName</strong><small>@alert.Reason</small></span>
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                </li>
+            }
+            <li data-alert="due-soon" data-empty="@((teamMember ? Model.UpcomingMilestones.Count : dueSoon) == 0 ? "true" : null)">
+                <a asp-controller="Portfolio" asp-action="Milestones" asp-route-targetDate="@(teamMember ? "upcoming" : "soon")">
+                    <i class="bi bi-calendar-event" aria-hidden="true"></i>
+                    @if (teamMember)
+                    {
+                        <span>
+                            <strong>@Model.UpcomingMilestones.Count upcoming @(Model.UpcomingMilestones.Count == 1 ? "milestone" : "milestones")</strong>
+                            @if (Model.UpcomingMilestones.FirstOrDefault() is { } next) { <small>@next.Title · @next.TargetDate.ToString("dd MMM yyyy")</small> }
+                            else { <small>View project milestones</small> }
+                        </span>
+                    }
+                    else
+                    {
+                        <span><strong>@dueSoon @(dueSoon == 1 ? "milestone" : "milestones") due in the next seven days</strong><small>Review upcoming milestones</small></span>
+                    }
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
+            </li>
+            <li data-alert="delayed" data-empty="@(delayed == 0 ? "true" : null)">
+                <a asp-controller="Projects" asp-action="Index" asp-route-status="Delayed">
+                    <i class="bi @(delayed == 0 ? "bi-check2-circle" : "bi-exclamation-triangle-fill")" aria-hidden="true"></i>
+                    <span><strong>@delayed delayed @(delayed == 1 ? "project" : "projects")</strong><small>Review projects marked off track</small></span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
+            </li>
+            <li data-alert="on-hold" data-empty="@(onHold == 0 ? "true" : null)">
+                <a asp-controller="@(teamMember ? "Tasks" : "Portfolio")" asp-action="@(teamMember ? "Index" : "Schedule")" asp-route-status="@ProjectTask.OnHoldStatus">
+                    <i class="bi bi-pause-circle" aria-hidden="true"></i>
+                    <span><strong>@onHold @(onHold == 1 ? "task" : "tasks") on hold</strong><small>Review work that has been paused</small></span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
+            </li>
+        </ul>
+    </section>
+</div>
+
+<div class="dashboard-detail">
+    @if (Role.ProjectRoles.Split(',').Any(User.IsInRole))
+    {
+        <section class="panel" aria-labelledby="dashboard-issues">
+            <header class="panel-heading">
+                <h2 id="dashboard-issues"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>Open project issues <span class="status-badge">@Model.OpenIssueCount</span></h2>
+                <a asp-controller="Portfolio" asp-action="Issues" asp-route-projectId="@(projects.Count == 1 ? projects[0].ProjectID : (int?)null)">View issue register</a>
+            </header>
+            @if (Model.OpenIssues.Count == 0)
+            {
+                <p class="panel-empty">No open issues in your projects.</p>
+            }
+            else
+            {
+                <div class="table-responsive panel-table" role="region" aria-labelledby="dashboard-issues" tabindex="0">
+                    <table class="table mb-0">
+                        <thead><tr><th scope="col">Issue</th><th scope="col">Project</th><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Due date</th></tr></thead>
+                        <tbody>
+                            @foreach (var issue in Model.OpenIssues)
+                            {
+                                <tr>
+                                    <th scope="row"><a asp-controller="Portfolio" asp-action="EditIssue" asp-route-id="@issue.Id">@issue.Title</a></th>
+                                    <td>@issue.ProjectName</td>
+                                    <td><span class="badge @(issue.Severity == IssueSeverity.Critical ? "text-bg-danger" : "text-bg-light")">@issue.Severity</span></td>
+                                    <td>@(issue.Status == IssueStatus.InProgress ? "In progress" : "Open")</td>
+                                    <td class="date"><time datetime="@issue.DueDate.ToString("yyyy-MM-dd")">@issue.DueDate.ToString("dd MMM yyyy")</time>
+                                        @if (issue.DueDate.Date < today) { <span class="status-badge" data-status="Overdue">Overdue</span> }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <section class="panel" aria-labelledby="dashboard-risks">
+            <header class="panel-heading">
+                <h2 id="dashboard-risks"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>Recent project risks</h2>
+                <a asp-controller="Portfolio" asp-action="Risks" class="btn btn-outline-primary btn-sm">View all risks</a>
+            </header>
+            @if (Model.RecentRisks.Count == 0)
+            {
+                <p class="panel-empty">No active risks in your projects.</p>
+            }
+            else
+            {
+                <div class="table-responsive panel-table">
+                    <table class="table mb-0">
+                        <thead><tr><th scope="col">Risk</th><th scope="col">Project</th><th scope="col">Rating</th><th scope="col">Status</th><th scope="col">Next review</th></tr></thead>
+                        <tbody>
+                            @foreach (var risk in Model.RecentRisks)
+                            {
+                                <tr><th scope="row"><a asp-controller="Portfolio" asp-action="EditRisk" asp-route-id="@risk.Id">@risk.Title</a></th>
+                                    <td>@risk.Project.ProjectName</td><td>@risk.Priority</td><td>@risk.StatusLabel</td>
+                                    <td class="date">@risk.DueDate.ToString("dd MMM yyyy")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+    <section class="panel" id="project-timeline">
+        <header class="panel-heading">
+            <div><h2><i class="bi bi-bar-chart-fill" aria-hidden="true"></i>Project portfolio timeline</h2><p class="dashboard-subtitle">@start.ToString("MMM yyyy") to @end.AddMonths(-1).ToString("MMM yyyy")</p></div>
+            <ul class="dashboard-legend" aria-label="Timeline legend">
+                @foreach (var metric in metrics.Skip(1))
+                { <li><span class="status-dot" data-status="@metric.Status" aria-hidden="true"></span>@PortfolioDisplay.Health(metric.Status!)</li> }
+            </ul>
+        </header>
+        @if (timeline.Length == 0)
+        {
+            <p class="panel-empty">No projects span this six-month window.</p>
+        }
+        else
+        {
+            <div class="timeline timeline-scroll" role="region" aria-label="Project timeline" tabindex="0">
+                <div class="timeline-axis"><span>Project</span><div>@for (var month = 0; month < 6; month++) { <span>@start.AddMonths(month).ToString("MMM yy")</span> }</div></div>
+                @foreach (var project in timeline)
+                {
+                    var offset = Math.Max(0, (project.StartDate - start).TotalDays) / length * 100;
+                    var width = Math.Max(0.75, (Math.Min(length, (project.EndDate - start).TotalDays + 1) -
+                        Math.Max(0, (project.StartDate - start).TotalDays)) / length * 100);
+                    var placement = $"--start:{offset.ToString(CultureInfo.InvariantCulture)}%;--length:{width.ToString(CultureInfo.InvariantCulture)}%";
+                    <div class="timeline-item">
+                        <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID">@project.ProjectName</a>
+                        <div class="timeline-track">
+                            <span style="@placement" data-status="@StatusOf(project)" title="@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")"></span>
+                            @foreach (var milestone in timelineMilestones[project.ProjectID].Where(item => item.TargetDate.Date >= project.StartDate.Date && item.TargetDate.Date <= project.EndDate.Date))
+                            {
+                                var marker = (milestone.TargetDate - start).TotalDays / length * 100;
+                                var markerStyle = $"--milestone-position:{marker.ToString(CultureInfo.InvariantCulture)}%";
+                                var description = $"{milestone.Title}, {milestone.TargetDate:dd MMM yyyy}";
+                                <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID" asp-route-view="milestones"
+                                   asp-route-milestoneId="@milestone.MilestoneId" asp-fragment="@($"milestone-{milestone.MilestoneId}")" class="timeline-milestone" style="@markerStyle"
+                                   title="@description" aria-label="@description"></a>
+                            }
+                        </div>
+                        <span class="visually-hidden">@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</span>
+                    </div>
+                }
+            </div>
+            <partial name="_ListPagination" model="timelinePagination" />
+        }
+    </section>
+    <div class="dashboard-bottom">
+    <section class="panel">
+        <header class="panel-heading">
+            <h2><i class="bi bi-diagram-3-fill" aria-hidden="true"></i>Project health by formation</h2>
+            <a asp-controller="Projects" asp-action="Index" asp-route-division="@(divisions.Length == 1 ? divisions[0].Key : null)">View more</a>
+        </header>
+        @if (divisions.Length == 0)
+        {
+            <p class="panel-empty">Formation totals will appear when projects are added.</p>
+        }
+        <div class="division-chart">
+            @foreach (var division in divisions)
+            {
+                <div class="division-bar">
+                    <a asp-controller="Projects" asp-action="Index" asp-route-division="@division.Key">@division.Key</a>
+                    <div class="bar-track" aria-hidden="true">
+                        @foreach (var status in Project.Statuses)
+                        {
+                            var count = division.Count(project => StatusOf(project) == status);
+                            <span style="width:@((100m * count / maxDivision).ToString(CultureInfo.InvariantCulture))%" data-status="@status"></span>
+                        }
+                    </div>
+                    <span aria-label="@string.Join(", ", Project.Statuses.Select(status => $"{PortfolioDisplay.Health(status)}: {division.Count(project => StatusOf(project) == status)}"))">@division.Count()</span>
+                </div>
+            }
+        </div>
+    </section>
+    <section class="panel" aria-labelledby="project-progress">
+        <header class="panel-heading"><div><h2 id="project-progress"><i class="bi bi-bullseye" aria-hidden="true"></i>Project progress</h2><p class="dashboard-subtitle">In-progress projects by planned end date</p></div><a asp-controller="Projects" asp-action="Index">View projects</a></header>
+        @{
+            var tracked = Model.Projects.Where(item => StatusOf(item.Project) is "Active" or "Delayed")
+                .OrderBy(item => item.Project.EndDate).ThenBy(item => item.Project.ProjectName).Take(5).ToArray();
+        }
+        @if (tracked.Length == 0)
+        {
+            <p class="panel-empty">No active or delayed projects to show.</p>
+        }
+        else
+        {
+            <ul class="dashboard-progress">
+                @foreach (var item in tracked)
+                {
+                    var project = item.Project;
+                    <li>
+                        <div><a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID">@project.ProjectName</a><strong>@item.TaskProgress.ToString("0.##")%</strong></div>
+                        <progress max="100" value="@item.TaskProgress.ToString(CultureInfo.InvariantCulture)" aria-label="@project.ProjectName progress"></progress>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+    </div>
+</div>
+</div>
+</div>

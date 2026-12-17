@@ -1,0 +1,122 @@
+@model Project
+@{
+    var phase = (LifecyclePhase)ViewData["Phase"]!;
+    var listContext = (Dictionary<string, string>)ViewData["LifecycleListContext"]!;
+    var phases = Html.GetEnumSelectList<LifecyclePhase>().ToList();
+    var phaseLabel = phases.Single(item => int.Parse(item.Value) == (int)phase).Text;
+    var milestones = Model.Milestones.Where(milestone => milestone.Phase == phase)
+        .OrderBy(milestone => milestone.TargetDate).ThenBy(milestone => milestone.Title).ToList();
+    var staff = Role.IsTaskContributor(User);
+    var reviewer = Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var tasksByMilestone = Model.Tasks.ToLookup(task => task.MilestoneId);
+    var today = DateTime.Today;
+}
+<section class="panel mb-3" aria-labelledby="lifecycle-heading">
+    <header class="panel-heading"><h2 id="lifecycle-heading">Lifecycle dashboard</h2></header>
+    <nav class="section-tabs lifecycle-tabs" aria-label="Lifecycle phases">
+        @foreach (var item in phases)
+        {
+            <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID"
+               asp-route-view="lifecycle" asp-route-phase="@item.Value" asp-fragment="lifecycle-phase"
+               aria-current="@(item.Text == phaseLabel ? "page" : null)">@item.Text</a>
+        }
+    </nav>
+
+    <div class="lifecycle-content" id="lifecycle-phase">
+        <h3 class="h5">@phaseLabel</h3>
+        @if (!staff || Model.ManagerID.ToString() == accountId)
+        {
+            var reviewStatus = ViewData["PhaseReviewStatus"] as string;
+            <div class="heading-actions mb-3">
+                <a class="btn btn-outline-primary" asp-action="ReviewPhase" asp-route-id="@Model.ProjectID"
+                   asp-route-phase="@phase">Phase Evidence and Review</a>
+                @if (reviewStatus != null)
+                {
+                    <span class="status-badge">@(reviewStatus == PhaseReview.Rejected ? "Backlog pending rework" : reviewStatus)</span>
+                }
+            </div>
+        }
+        @if (phase == LifecyclePhase.MonitoringAndControl)
+        {
+            <p>Monitoring and Control runs alongside Execution.</p>
+            <nav class="heading-actions mb-3" aria-label="Monitoring registers">
+                <a class="btn btn-outline-primary" asp-action="Details" asp-all-route-data="listContext"
+                   asp-route-id="@Model.ProjectID" asp-route-view="updates">Weekly updates (@Model.Updates.Count)</a>
+                @if (reviewer)
+                {
+                    <a class="btn btn-outline-primary" asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@Model.ProjectID">Risk register</a>
+                    <a class="btn btn-outline-primary" asp-controller="Portfolio" asp-action="Issues" asp-route-projectId="@Model.ProjectID">Issue register</a>
+                }
+            </nav>
+        }
+        @if ((phase is LifecyclePhase.Planning or LifecyclePhase.Execution) && Role.ResourceRoles.Split(',').Any(User.IsInRole))
+        {
+            var canManageInventory = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+            <a class="btn btn-outline-primary mb-3" asp-controller="Resources" asp-action="@(canManageInventory ? "Index" : "Requests")"
+               asp-route-projectId="@Model.ProjectID">@(canManageInventory ? "Project resources" : "Project resource requests")</a>
+        }
+        @if (milestones.Count == 0)
+        {
+            <p class="mb-0">No milestones have been assigned to this phase.</p>
+        }
+        else
+        {
+            <div class="lifecycle-milestones">
+                @foreach (var milestone in milestones)
+                {
+                    var allTasks = tasksByMilestone[milestone.Id].OrderBy(task => task.EndDate).ToList();
+                    var visibleTasks = staff
+                        ? allTasks.Where(task => task.AssignedUserIds.Any(id => id.ToString() == accountId)).ToList()
+                        : allTasks;
+                    var completed = allTasks.Count(task => task.Status == ProjectTask.CompletedStatus);
+                    var progress = ProjectMilestone.CalculateProgress(completed, allTasks.Count);
+                    <article class="lifecycle-milestone">
+                        <h4 class="h6">
+                            <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID"
+                               asp-route-view="milestones" asp-route-milestoneId="@milestone.Id" asp-fragment="@($"milestone-{milestone.Id}")">@milestone.Title</a>
+                        </h4>
+                        <p class="mb-2">
+                            Target <time datetime="@milestone.TargetDate.ToString("yyyy-MM-dd")">@milestone.TargetDate.ToString("dd MMM yyyy")</time>
+                            <span class="status-badge ms-2">@milestone.StatusOn(DateOnly.FromDateTime(today), allTasks)</span>
+                        </p>
+                        @if (progress is decimal percent)
+                        {
+                            <p class="mb-1"><strong>@percent.ToString("0.##")%</strong> task progress (@completed of @allTasks.Count complete)</p>
+                            <progress class="lifecycle-progress" max="100" value="@percent.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Task progress for @milestone.Title"></progress>
+                            @if (visibleTasks.Count > 0)
+                            {
+                                <ul class="lifecycle-task-list">
+                                    @foreach (var task in visibleTasks)
+                                    {
+                                        <li>
+                                            <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID"
+                                               asp-route-view="board" asp-route-taskId="@task.Id" asp-route-boardMilestone="@milestone.Id"
+                                               asp-route-assignee="@(staff ? accountId : null)" asp-fragment="task-details">@task.Subject</a>
+                                            <span>@task.Status</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="mt-2 mb-0">No tasks are assigned to you for this milestone.</p>
+                            }
+                        }
+                        else
+                        {
+                            <p class="mb-0">No linked tasks.</p>
+                        }
+                    </article>
+                }
+            </div>
+        }
+        @if (Model.Milestones.Any(milestone => milestone.Phase is null))
+        {
+            <p class="mt-3 mb-0">Some milestones still need a phase.
+                <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID"
+                   asp-route-view="milestones">Open schedule and milestones</a>
+            </p>
+        }
+    </div>
+</section>

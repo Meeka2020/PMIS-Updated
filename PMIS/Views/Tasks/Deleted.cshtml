@@ -1,0 +1,28 @@
+@model IReadOnlyList<ProjectTask>
+@{
+    var project = (Project)ViewData["Project"]!;
+    ViewData["Title"] = "Deleted Tasks";
+}
+<header class="page-heading">
+    <div><h1>Deleted Tasks</h1><p>@project.ProjectName</p></div>
+    <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID">Back to Board</a>
+</header>
+<section class="panel">
+    @if (Model.Count == 0)
+    {
+        <p class="panel-empty">This project has no deleted tasks.</p>
+    }
+    @foreach (var task in Model)
+    {
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 border-bottom">
+            <div><strong>@task.Subject</strong><br /><small>Deleted @(JamaicaTime.FromUtc(task.DeletedAt!.Value).ToString("dd MMM yyyy h:mm tt"))</small></div>
+            @if (project.ProjectStatus is not ("Completed" or Project.CancelledStatus))
+            {
+                <form asp-action="Restore" asp-route-id="@task.Id" method="post">
+                    <input type="hidden" name="version" value="@task.Version" />
+                    <button class="btn btn-outline-primary" type="submit">Restore task</button>
+                </form>
+            }
+        </div>
+    }
+</section>

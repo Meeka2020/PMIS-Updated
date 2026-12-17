@@ -1,0 +1,95 @@
+@model StockHistoryViewModel
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    var receipts = ViewData["Receipts"] is true;
+    var manage = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+    var pagination = (ListPagination)ViewData["Pagination"]!;
+    ViewData["Title"] = receipts ? "Procurement receipts" : "Stock History";
+}
+<a asp-action="Index" class="project-breadcrumb">Back to Resources</a>
+<header class="page-heading">
+    <div><h1>@ViewData["Title"]</h1><p>@(receipts ? "Review stock received into the inventory." : "Review changes to available, allocated and issued stock.")</p></div>
+    @if (manage)
+    { <a asp-action="Receipt" class="btn btn-inventory">Record receipt</a> }
+</header>
+<partial name="_Navigation" />
+<section class="panel">
+    @if (!receipts)
+    {
+        <form asp-action="Movements" method="get" class="directory-filters inventory-filters" aria-label="Filter stock history">
+            <div><label for="history-start" class="form-label">From date (Jamaica time)</label><input id="history-start" type="date" name="fromDate" value="@Model.FromDate?.ToString("yyyy-MM-dd")" class="form-control" /></div>
+            <div><label for="history-end" class="form-label">To date (Jamaica time)</label><input id="history-end" type="date" name="toDate" value="@Model.ToDate?.ToString("yyyy-MM-dd")" class="form-control" /></div>
+            <div><label asp-for="Location" class="form-label">Stock Location</label>
+                <select asp-for="Location" asp-items="new SelectList(Model.Locations)" class="form-select"><option value="">All stock locations</option></select>
+            </div>
+            <div><label asp-for="MoveTo" class="form-label">Moved To</label>
+                <select asp-for="MoveTo" asp-items="new SelectList(Model.Destinations)" class="form-select"><option value="">All destinations</option></select>
+            </div>
+            <div><label asp-for="ProjectId" class="form-label">Project</label>
+                <select asp-for="ProjectId" asp-items='new SelectList(Model.Projects, "ProjectID", "ProjectName")' class="form-select"><option value="">All projects</option></select>
+            </div>
+            <div><label for="movementType" class="form-label">Movement type</label>
+                <select id="movementType" name="movementType" class="form-select">
+                    <option value="">All movements</option>
+                    @foreach (var type in Enum.GetValues<StockMovementType>())
+                    {
+                        var label = new StockMovement { Type = type }.MovementLabel;
+                        <option value="@type" selected="@(pagination.Filters["movementType"] == type.ToString())">@label</option>
+                    }
+                </select>
+            </div>
+            <div class="filter-actions"><button type="submit" class="btn btn-inventory">Apply filters</button><a asp-action="Movements" class="btn btn-outline-secondary">Clear</a></div>
+        </form>
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <p class="field-note px-3">Issues go to the project formation. Returns go back to the stock location. Reservations and adjustments stay at the stock location.</p>
+    }
+    @if (Model.Rows.Count == 0) { <p class="panel-empty">No stock movements match this view.</p> }
+    else
+    {
+        <div class="table-responsive panel-table table-scroll" role="region" aria-label="@ViewData["Title"]" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Date (Jamaica time)</th><th scope="col">Resource</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Project</th><th scope="col">Movement</th><th scope="col">Quantity</th><th scope="col">Reference</th>@if (manage) { <th scope="col">Actions</th> }</tr></thead>
+                <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    var movement = row.Movement;
+                    var deleted = movement.DeletedAt.HasValue;
+                    <tr><td class="date">@JamaicaTime.FromUtc(movement.RecordedAt).ToString("dd MMM yyyy h:mm tt")</td><td>@movement.Resource.Name</td>
+                        <td>@row.From</td><td>@row.To</td><td>@(movement.Request?.Project.ProjectName ?? "—")</td>
+                        <td>@movement.MovementLabel @if (deleted) { <span class="status-badge" data-status="Cancelled">Deleted</span> }</td>
+                        <td>@movement.Quantity</td><td>@(movement.Note ?? (movement.RequestId is int id ? $"REQ-{id}" : "—"))</td>
+                        @if (manage)
+                        {
+                            <td>
+                                @if (movement.RequestId == null && movement.Type is
+                                    (StockMovementType.Receipt or StockMovementType.AdjustmentIncrease or StockMovementType.AdjustmentDecrease))
+                                {
+                                    <form asp-action="SetReceiptDeleted" asp-route-id="@movement.Id" asp-route-receipts="@receipts" method="post">
+                                        <button type="submit" name="deleted" value="@(deleted ? "false" : "true")"
+                                                class="stock-history-action @(deleted ? "text-primary" : "text-danger")"
+                                                title="@(deleted ? "Undo delete" : "Delete movement")"
+                                                aria-label="@(deleted ? "Undo delete" : "Delete") movement @movement.Id for @movement.Resource.Name">
+                                            <i class="bi @(deleted ? "bi-arrow-counterclockwise" : "bi-trash")" aria-hidden="true"></i>
+                                        </button>
+                                    </form>
+                                }
+                                else if (movement.RequestId != null && !deleted)
+                                {
+                                    <form asp-action="DeleteRequestMovement" asp-route-id="@movement.Id" method="post"
+                                          onsubmit="return confirm('Delete this movement and reverse its effect on the stock and request?');">
+                                        <button type="submit" class="stock-history-action text-danger" title="Delete movement"
+                                                aria-label="Delete @movement.MovementLabel for request @movement.RequestId">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </form>
+                                }
+                            </td>
+                        }
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_ListPagination" model="pagination" />
+    }
+</section>

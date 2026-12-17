@@ -1,0 +1,464 @@
+@model Project
+@{
+    ViewData["Title"] = Model.ProjectName;
+    var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
+    var cancelled = Model.ProjectStatus == Project.CancelledStatus;
+    var canDelete = !cancelled && Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var canDeleteTasks = canDelete && Model.ProjectStatus != "Completed";
+    var staff = User.IsInRole(Role.Staff);
+    var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var currentView = ViewData["View"] as string ?? "board";
+    var search = ViewData["Search"] as string ?? "";
+    var assignee = ViewData["Assignee"] as int?;
+    var boardMilestone = ViewData["BoardMilestone"] as int?;
+    var milestoneNames = Model.Milestones.ToDictionary(m => m.Id, m => m.Title);
+    var selected = ViewData["Task"] as ProjectTask;
+    var listContext = new Dictionary<string, string>();
+    foreach (var key in new[] { "listStatus", "listDivision", "listSearch", "listPage" })
+    {
+        var value = Context.Request.Query[key].ToString();
+        if (!string.IsNullOrWhiteSpace(value)) listContext[key] = value;
+    }
+    var returnToList = new Dictionary<string, string>();
+    if (listContext.TryGetValue("listStatus", out var listStatus) && Project.Statuses.Contains(listStatus))
+        returnToList["status"] = listStatus;
+    if (listContext.TryGetValue("listDivision", out var listDivision)) returnToList["division"] = listDivision;
+    if (listContext.TryGetValue("listSearch", out var listSearch)) returnToList["search"] = listSearch;
+    if (listContext.TryGetValue("listPage", out var listPage) && int.TryParse(listPage, out var pageNumber) && pageNumber > 1)
+        returnToList["page"] = listPage;
+    var filteredTasks = Model.Tasks.Where(task =>
+        (boardMilestone is null || (boardMilestone == 0 ? task.MilestoneId is null : task.MilestoneId == boardMilestone)) &&
+        (assignee is null || task.AssignedUserIds.Contains(assignee.Value)) &&
+        (search.Length == 0 || task.Subject.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+         $"TASK-{task.Id:D3}".Contains(search, StringComparison.OrdinalIgnoreCase))).OrderBy(task => task.EndDate).ToArray();
+    int? PhaseFor(ProjectTask task) => Model.GetTaskBoardPhase(task);
+    var phases = Html.GetEnumSelectList<LifecyclePhase>().ToArray();
+    var bucketNames = Model.GetBoardPhaseNames();
+    var orderedPhases = Model.GetBoardPhases();
+    var phaseLabels = phases.ToDictionary(item => int.Parse(item.Value), item => item.Text);
+    var boardPhases = orderedPhases.Select(phase => (Phase: (int?)phase,
+        Name: bucketNames.GetValueOrDefault(phase, phaseLabels.GetValueOrDefault(phase) ?? "Phase bucket"))).ToList();
+    if (filteredTasks.Any(task => PhaseFor(task) is null))
+        boardPhases.Add((null, "No phase"));
+    bool CanMoveToNoPhase(ProjectTask task) => !Model.Milestones.Any(item => item.Id == task.MilestoneId && item.Phase.HasValue);
+    var availablePhases = phases.Where(item => !orderedPhases.Contains(int.Parse(item.Value))).ToArray();
+    async Task RenderBoardCards(IEnumerable<ProjectTask> items)
+    {
+                    foreach (var task in items)
+                    {
+                        <article class="board-card" id="@(selected?.Id == task.Id ? "task-details" : null)" draggable="@(canDelete ? "true" : "false")"
+                                 data-task-id="@task.Id" data-task-version="@task.Version"
+                                 data-can-move-to-no-phase="@(CanMoveToNoPhase(task) ? "true" : "false")">
+                        @if (canDelete)
+                        {
+                            <span class="board-drag-handle" title="Drag to another phase" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
+                        }
+                        @if (canDeleteTasks)
+                        {
+                            <partial name="_TaskActions" model='(task, "board")' />
+                        }
+                        <a class="board-card-main" draggable="false" asp-controller="Tasks" asp-action="Details" asp-route-id="@task.Id" aria-current="@(selected?.Id == task.Id ? "true" : null)">
+                            <span class="card-code">TASK-@task.Id.ToString("D3")</span>
+                            <strong>@task.Subject</strong>
+                            <span class="card-meta">@(task.MilestoneId is int linkedId ? milestoneNames.GetValueOrDefault(linkedId) ?? "No milestone" : "No milestone")</span>
+                            <span class="card-meta"><span class="status-badge" data-status="@task.Status">@PortfolioDisplay.BoardColumn(task.Status)</span></span>
+                            <span class="card-meta"><time datetime="@task.EndDate.ToString("yyyy-MM-dd")">@task.EndDate.ToString("dd MMM yyyy")</time></span>
+                        </a>
+                        @if (task.ShowChecklistOnBoard && task.Checklist.Count > 0)
+                        {
+                            <ul class="board-checklist" aria-label="Task checklist">
+                                @foreach (var item in task.Checklist.OrderBy(item => item.Position).ThenBy(item => item.Id))
+                                {
+                                    <li><i class="bi @(item.Completed ? "bi-check-circle-fill" : "bi-circle")" aria-hidden="true"></i>
+                                        <span class="visually-hidden">@(item.Completed ? "Completed:" : "Open:")</span> @item.Text</li>
+                                }
+                            </ul>
+                        }
+                        <div class="board-card-assignment">
+                            @if (canDelete)
+                            {
+                                <a asp-controller="Tasks" asp-action="Assign" asp-route-id="@task.Id"
+                                   class="board-assign-icon" draggable="false" title="Manage assignees" aria-label="Manage assignees for @task.Subject">
+                                    <i class="bi bi-person-plus" aria-hidden="true"></i>
+                                </a>
+                            }
+                            <partial name="_TaskAssigneeAvatars" model="(task, names, canDelete, false)" />
+                        </div>
+                        </article>
+                    }
+    }
+}
+@if (currentView == "milestones") { ViewData["MilestoneListContext"] = listContext; }
+<nav class="project-breadcrumb" aria-label="Breadcrumb"><a asp-action="Index" asp-all-route-data="returnToList">Projects</a><span aria-hidden="true">/</span>@if (currentView == "milestones")
+    {
+        <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID">@Model.ProjectName</a><span aria-hidden="true">/</span><span aria-current="page">Milestones</span>
+    }
+    else { <span>@Model.ProjectCode</span> }
+</nav>
+@if (currentView != "milestones")
+{
+<header class="page-heading project-heading">
+    <div>
+        <h1>@Model.ProjectName</h1>
+        @if (!string.IsNullOrWhiteSpace(Model.Description)) { <p>@Model.Description</p> }
+        <div class="project-meta">
+            <span class="status-badge" data-status="@Model.ProjectStatus">@Model.ProjectStatus</span>
+            @if ((Model.ProjectStatus is "Active" or "Delayed") && Model.EndDate.Date < DateTime.Today)
+            {
+                <span class="badge text-bg-danger">Overdue</span>
+            }
+            <span class="meta-chip">@Model.Division</span>
+            <span class="meta-chip"><i class="bi bi-calendar3" aria-hidden="true"></i>@Model.StartDate.ToString("dd MMM yyyy") to @Model.EndDate.ToString("dd MMM yyyy")</span>
+        </div>
+    </div>
+    <div class="heading-actions">
+        @if (canDelete)
+        {
+            @if (currentView == "board" && User.IsInRole(Role.Manager) && Model.ManagerID.ToString() == accountId)
+            {
+                <a asp-controller="Tasks" asp-action="Deleted" asp-route-projectId="@Model.ProjectID" class="btn btn-outline-secondary">Deleted Tasks</a>
+            }
+            @if (User.IsInRole(Role.Manager) && Model.ManagerID.ToString() == accountId &&
+                 (Model.ProjectStatus is "Active" or "Upcoming" or "Delayed"))
+            {
+                <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@Model.ProjectID" class="btn btn-outline-primary">Request resource</a>
+            }
+            <a asp-action="Edit" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary">Edit project</a>
+            @if (Model.ProjectStatus != "Completed")
+            {
+                <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New task</a>
+            }
+        }
+    </div>
+</header>
+}
+@if (cancelled)
+{
+    <div class="alert alert-danger"><strong>Project cancelled</strong><div>@ViewData["CancellationReason"]</div></div>
+}
+<nav class="section-tabs panel project-tabs" aria-label="Project views">
+    <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="board" aria-current="@(currentView == "board" ? "page" : null)"><i class="bi bi-kanban" aria-hidden="true"></i>Board <span>@Model.Tasks.Count</span></a>
+    <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="updates" aria-current="@(currentView == "updates" ? "page" : null)"><i class="bi bi-activity" aria-hidden="true"></i>Weekly updates <span>@Model.Updates.Count</span></a>
+    <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="lifecycle" aria-current="@(currentView == "lifecycle" ? "page" : null)"><i class="bi bi-diagram-3" aria-hidden="true"></i>Lifecycle</a>
+    @if (ViewData["CharterStatus"] is string charterStatus)
+    {
+        <a asp-action="Charter" asp-route-id="@Model.ProjectID"><i class="bi bi-file-text" aria-hidden="true"></i>Charter <span>@charterStatus</span></a>
+    }
+    @if (Model.ManagerID.ToString() == accountId && (User.IsInRole(Role.Manager) || canDelete) &&
+        (ViewData["CharterStatus"] as string == ProjectCharter.Approved || cancelled ||
+            (Model.ProjectStatus is "Active" or "Upcoming" or "Delayed" && Model.EndDate.Date < JamaicaTime.FromUtc(DateTime.UtcNow).Date)))
+    {
+        <a asp-action="Decisions" asp-route-id="@Model.ProjectID">Changes and Closeout</a>
+    }
+    <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID" asp-route-view="milestones" aria-current="@(currentView == "milestones" ? "page" : null)"><i class="bi bi-flag" aria-hidden="true"></i>Schedule and milestones</a>
+    @if (canDelete)
+    {
+        <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@Model.ProjectID"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>Risks</a>
+        @if (Model.ManagerID.ToString() == accountId || User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer))
+        {
+            <a asp-controller="Portfolio" asp-action="AssessmentInputs" asp-route-id="@Model.ProjectID">Risk assessment inputs</a>
+        }
+        <a asp-controller="Portfolio" asp-action="Issues" asp-route-projectId="@Model.ProjectID"><i class="bi bi-journal-text" aria-hidden="true"></i>Issues</a>
+    }
+    @if (Role.InventoryManagers.Split(',').Any(User.IsInRole))
+    {
+        <a asp-controller="Resources" asp-action="Index" asp-route-projectId="@Model.ProjectID"><i class="bi bi-box-seam" aria-hidden="true"></i>Resources</a>
+    }
+    else if (User.IsInRole(Role.Manager))
+    {
+        <a asp-controller="Resources" asp-action="Requests" asp-route-projectId="@Model.ProjectID"><i class="bi bi-cart-check" aria-hidden="true"></i>Resource requests</a>
+    }
+    @if (canDelete)
+    {
+        <a asp-controller="Updates" asp-action="Create" asp-route-projectId="@Model.ProjectID" class="tab-action"><i class="bi bi-plus-lg" aria-hidden="true"></i>New update</a>
+    }
+</nav>
+
+@if (currentView == "lifecycle")
+{
+    ViewData["LifecycleListContext"] = listContext;
+    <partial name="_ProjectLifecycle" model="Model" />
+    <section class="panel overview-panel">
+        <h2 class="h5">Project information</h2>
+        <dl class="overview-grid">
+            <div><dt>Manager</dt><dd>@(names.GetValueOrDefault(Model.ManagerID) ?? "Unassigned")</dd></div>
+            <div><dt>Unit</dt><dd>@Model.Unit</dd></div>
+            <div><dt>Category</dt><dd>@Model.Category</dd></div>
+            <div><dt>Team</dt><dd>@Model.Team</dd></div>
+            <div><dt>Budget</dt><dd>@Model.Budget.ToString("N2")</dd></div>
+            <div><dt>Progress</dt><dd>@Model.TaskProgress.ToString("0.##")%</dd></div>
+            <div><dt>Sponsor</dt><dd>@(Model.Sponsor ?? "No sponsor recorded")</dd></div>
+        </dl>
+        @if (canDelete)
+        {
+            <form asp-action="Delete" asp-route-id="@Model.ProjectID" method="post" onsubmit="return confirm('Delete this project and its tasks and updates?');">
+                <button class="btn btn-outline-danger">Delete project</button>
+            </form>
+        }
+    </section>
+}
+else if (currentView == "milestones")
+{
+    <partial name="_ProjectMilestones" model="Model" />
+}
+else if (currentView == "updates")
+{
+    <div class="updates-list">
+        @if (Model.Updates.Count == 0) { <p class="panel panel-empty">No weekly updates have been added.</p> }
+        @foreach (var update in Model.Updates.OrderByDescending(update => update.UpdatedOn).ThenByDescending(update => update.Id))
+        {
+            <article class="panel" id="update-@update.Id">
+                <header class="panel-heading">
+                    <h2>@update.UpdatedOn.ToString("dd MMM yyyy")</h2>
+                    @if (canDelete)
+                    {
+                        <a asp-controller="Updates" asp-action="Edit" asp-route-id="@update.Id">Edit update</a>
+                    }
+                </header>
+                <dl class="update-grid">
+                    <div><dt>Highlights</dt><dd>@update.Highlights</dd></div><div><dt>Risks</dt><dd>@(update.Risks ?? "None recorded")</dd></div>
+                    <div><dt>Next steps</dt><dd>@(update.NextSteps ?? "None recorded")</dd></div><div><dt>Issues</dt><dd>@(update.Issues ?? "None recorded")</dd></div>
+                </dl>
+                @if (canDelete)
+                {
+                    <form class="panel-footer" asp-controller="Updates" asp-action="Delete" asp-route-id="@update.Id" method="post" onsubmit="return confirm('Delete this weekly update?');">
+                        <button class="btn btn-outline-danger">Delete update</button>
+                    </form>
+                }
+            </article>
+        }
+    </div>
+}
+else
+{
+    <form method="get" asp-action="Details" asp-route-id="@Model.ProjectID" class="directory-filters board-filters panel" aria-label="Filter board">
+        <input type="hidden" name="view" value="board" />
+        @foreach (var filter in listContext)
+        {
+            <input type="hidden" name="@filter.Key" value="@filter.Value" />
+        }
+        <div><label for="search" class="form-label">Search tasks</label><input type="search" name="search" id="search" value="@search" class="form-control" placeholder="Task name or code" /></div>
+        <div><label for="board-milestone" class="form-label">Milestone</label><select name="boardMilestone" id="board-milestone" class="form-select">
+            <option value="">All tasks</option>
+            <option value="0" selected="@(boardMilestone == 0)">No milestone</option>
+            @foreach (var milestone in Model.Milestones.OrderBy(m => m.TargetDate).ThenBy(m => m.Title))
+            {
+                <option value="@milestone.Id" selected="@(boardMilestone == milestone.Id)">@milestone.Title</option>
+            }
+        </select></div>
+        <div><label for="assignee" class="form-label">Assignee</label><select name="assignee" id="assignee" class="form-select"><option value="">All assignees</option>
+            @foreach (var person in names.Where(person => Model.Tasks.Any(task => task.AssignedUserIds.Contains(person.Key))).OrderBy(person => person.Value))
+            { <option value="@person.Key" selected="@(assignee == person.Key)">@person.Value</option> }
+        </select></div>
+        <div class="filter-actions"><button type="submit" class="btn btn-outline-primary">Apply filters</button>
+            @if (search.Length > 0 || assignee is not null || boardMilestone is not null) { <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" class="btn btn-outline-secondary">Clear filters</a> }
+        </div>
+    </form>
+    @if (canDelete)
+    {
+        <form id="board-move-form" asp-controller="Tasks" asp-action="MoveToPhase" method="post" hidden>
+            <input type="hidden" name="projectId" value="@Model.ProjectID" />
+            <input type="hidden" name="id" />
+            <input type="hidden" name="phase" />
+            <input type="hidden" name="version" />
+        </form>
+        <form id="board-reorder-form" asp-action="ChangeBoardBucket" asp-route-id="@Model.ProjectID" method="post" hidden>
+            <input type="hidden" name="operation" value="drag" />
+            <input type="hidden" name="phase" />
+            <input type="hidden" name="targetPhase" />
+        </form>
+    }
+    <div class="portfolio-scroll portfolio-scroll-edge board-scroll" role="region" aria-label="Project board" tabindex="0">
+    <div class="project-board-layout">
+        <div class="task-board phase-board" aria-label="Tasks by project phase" tabindex="0">
+            @foreach (var bucket in boardPhases)
+            {
+                var tasks = filteredTasks.Where(task => PhaseFor(task) == bucket.Phase).ToArray();
+                <section class="board-column" data-phase="@(bucket.Phase is int phaseId ? ((LifecyclePhase)phaseId).ToString() : null)" data-drop-phase="@(bucket.Phase ?? 0)">
+                    <div class="board-bucket-heading">
+                        <h2 id="board-phase-@(bucket.Phase?.ToString() ?? "none")">
+                            @if (canDelete && bucket.Phase is { } namePhase)
+                            {
+                                <button type="button" class="board-rename-trigger" title="Rename bucket"
+                                        aria-controls="rename-bucket-@namePhase" aria-expanded="false">@bucket.Name</button>
+                            }
+                            else
+                            {
+                                @bucket.Name
+                            }
+                            <span>@tasks.Length</span>
+                        </h2>
+                        @if (canDelete && bucket.Phase is { } editablePhase)
+                        {
+                            var position = boardPhases.IndexOf(bucket);
+                            <span class="board-phase-grip" draggable="true" data-drag-phase="@editablePhase" title="Drag to move bucket" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
+                            <details class="board-bucket-menu">
+                                <summary title="Bucket actions" aria-label="Actions for @bucket.Name"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
+                                <form asp-action="ChangeBoardBucket" asp-route-id="@Model.ProjectID" asp-route-phase="@editablePhase" method="post">
+                                    <button type="button" data-rename-from-menu>Rename</button>
+                                    @if (position > 0)
+                                    {
+                                        <button type="submit" name="operation" value="left">Move left</button>
+                                    }
+                                    @if (position + 1 < orderedPhases.Count)
+                                    {
+                                        <button type="submit" name="operation" value="right">Move right</button>
+                                    }
+                                    <a asp-action="DeleteBoardBucket" asp-route-id="@Model.ProjectID" asp-route-phase="@editablePhase">Delete</a>
+                                </form>
+                            </details>
+                                <form id="rename-bucket-@editablePhase" class="board-rename-inline" hidden
+                                      asp-action="RenameBoardBucket" asp-route-id="@Model.ProjectID" asp-route-phase="@editablePhase" method="post">
+                                    <label for="bucket-name-@editablePhase" class="visually-hidden">Bucket name</label>
+                                    <input id="bucket-name-@editablePhase" name="bucketName" value="@bucket.Name" class="form-control form-control-sm" required maxlength="80" />
+                                    <button class="btn btn-sm btn-primary" type="submit" title="Save name" aria-label="Save name"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="reset" title="Cancel rename" aria-label="Cancel rename"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                                </form>
+                        }
+                    </div>
+                    @if (canDelete && Model.ProjectStatus != "Completed")
+                    {
+                        <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" asp-route-boardPhase="@bucket.Phase"
+                           class="btn btn-outline-primary board-add-task"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add task<span class="visually-hidden"> in @bucket.Name</span></a>
+                    }
+                    @if (tasks.Length == 0) { <p>No tasks</p> }
+                    else
+                    {
+                    <div class="board-task-list">
+                        @{ await RenderBoardCards(tasks.Where(task => task.Status != ProjectTask.CompletedStatus)); }
+                        @if (tasks.Any(task => task.Status == ProjectTask.CompletedStatus))
+                        {
+                            var completedTasks = tasks.Where(task => task.Status == ProjectTask.CompletedStatus).ToArray();
+                            <details class="board-completed" open="@(Model.ProjectStatus == "Completed" || completedTasks.Any(task => task.Id == selected?.Id))">
+                                <summary>Completed <span>@completedTasks.Length</span></summary>
+                                @{ await RenderBoardCards(completedTasks); }
+                            </details>
+                        }
+                    </div>
+                    }
+                </section>
+            }
+            @if (canDelete)
+            {
+                <details class="board-add-bucket">
+                    <summary class="btn btn-outline-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add bucket</summary>
+                    <form asp-action="AddBoardBucket" asp-route-id="@Model.ProjectID" method="post">
+                        <label for="board-phase-name" class="form-label">Phase name</label>
+                        <input id="board-phase-name" name="phaseName" class="form-control" type="text"
+                               list="board-phase-suggestions" placeholder="Type a phase name" maxlength="80" required />
+                        <datalist id="board-phase-suggestions">
+                            @foreach (var item in availablePhases) { <option value="@item.Text"></option> }
+                        </datalist>
+                        <button class="btn btn-primary" type="submit">Add phase</button>
+                    </form>
+                </details>
+            }
+        </div>
+    </div>
+    </div>
+}
+@section Scripts {
+    <script>
+        const moveForm = document.getElementById('board-move-form');
+        const reorderForm = document.getElementById('board-reorder-form');
+        const phaseBoard = document.querySelector('.phase-board');
+        if (moveForm && phaseBoard) {
+            let draggedCard = null;
+            let draggedPhase = null;
+            let highlightedBucket = null;
+            const clearHighlight = () => {
+                highlightedBucket?.classList.remove('board-drop-target');
+                highlightedBucket = null;
+            };
+            const dropBucket = element => {
+                const bucket = element.closest('.board-column[data-drop-phase]');
+                if (!bucket || bucket === draggedCard?.closest('.board-column')) return null;
+                const destination = bucket.dataset.dropPhase;
+                if (draggedPhase) return destination !== '0' && destination !== draggedPhase ? bucket : null;
+                return destination !== '0' || draggedCard?.dataset.canMoveToNoPhase === 'true' ? bucket : null;
+            };
+            phaseBoard.addEventListener('dragstart', event => {
+                draggedCard = event.target.closest('.board-card[draggable="true"]');
+                draggedPhase = event.target.closest('[data-drag-phase]')?.dataset.dragPhase ?? null;
+                if (!draggedCard && !draggedPhase) return;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', draggedPhase ?? draggedCard.dataset.taskId);
+            });
+            phaseBoard.addEventListener('dragover', event => {
+                if (!draggedCard && !draggedPhase) return;
+                const bucket = dropBucket(event.target);
+                if (bucket !== highlightedBucket) {
+                    clearHighlight();
+                    highlightedBucket = bucket;
+                    bucket?.classList.add('board-drop-target');
+                }
+                if (!bucket) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+            });
+            phaseBoard.addEventListener('drop', event => {
+                const bucket = dropBucket(event.target);
+                clearHighlight();
+                if ((!draggedCard && !draggedPhase) || !bucket) return;
+                event.preventDefault();
+                if (draggedPhase) {
+                    reorderForm.elements.namedItem('phase').value = draggedPhase;
+                    reorderForm.elements.namedItem('targetPhase').value = bucket.dataset.dropPhase;
+                    reorderForm.requestSubmit();
+                    return;
+                }
+                moveForm.elements.namedItem('id').value = draggedCard.dataset.taskId;
+                moveForm.elements.namedItem('version').value = draggedCard.dataset.taskVersion;
+                moveForm.elements.namedItem('phase').value = bucket.dataset.dropPhase;
+                moveForm.requestSubmit();
+            });
+            phaseBoard.addEventListener('dragend', () => {
+                draggedCard = null;
+                draggedPhase = null;
+                clearHighlight();
+            });
+        }
+        document.querySelectorAll('.board-rename-trigger').forEach(button => {
+            const bucketHeading = button.closest('.board-bucket-heading');
+            const heading = bucketHeading.querySelector('h2');
+            const menu = bucketHeading.querySelector('.board-bucket-menu');
+            const form = document.getElementById(button.getAttribute('aria-controls'));
+            const input = form.elements.bucketName;
+            button.addEventListener('click', () => {
+                heading.hidden = true;
+                menu.open = false;
+                menu.hidden = true;
+                button.setAttribute('aria-expanded', 'true');
+                form.hidden = false;
+                input.focus();
+                input.select();
+            });
+            form.addEventListener('reset', () => {
+                form.hidden = true;
+                heading.hidden = false;
+                menu.hidden = false;
+                button.setAttribute('aria-expanded', 'false');
+                button.focus();
+            });
+            form.addEventListener('keydown', event => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    form.reset();
+                }
+            });
+            menu.querySelector('[data-rename-from-menu]').addEventListener('click', () => button.click());
+        });
+        document.addEventListener('click', event => {
+            document.querySelectorAll('.board-bucket-menu[open]').forEach(menu => {
+                if (!menu.contains(event.target)) menu.open = false;
+            });
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            const menu = event.target.closest('.board-bucket-menu[open]');
+            if (!menu) return;
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        });
+    </script>
+}

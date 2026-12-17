@@ -1,0 +1,26 @@
+@model IReadOnlyList<ProjectDecision>
+@{ ViewData["Title"] = "Project decisions"; }
+<header class="page-heading">
+    <div><h1>Project decisions</h1><p>Change requests, schedule extensions, and closeout evidence awaiting your decision.</p></div>
+    <a asp-controller="Dashboard" asp-action="Index">Back to Home</a>
+</header>
+<section class="panel">
+    @if (Model.Count == 0)
+    {
+        <p class="panel-empty">No requests are awaiting your decision.</p>
+    }
+    else
+    {
+        <ul class="activity-list">
+            @foreach (var request in Model)
+            {
+                <li>
+                    <div>
+                        <a asp-action="Decisions" asp-route-id="@request.ProjectId" asp-fragment="@($"request-{request.Id}")">@request.Project.ProjectName · @request.KindLabel</a>
+                        <time>@request.SubmittedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>

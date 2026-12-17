@@ -1,0 +1,40 @@
+@model User
+@{
+    ViewData["Title"] = "My Profile";
+    var roles = (IList<string>)ViewData["Roles"]!;
+    var isOfficer = Model.PersonnelType == PersonnelType.PoliceOfficer;
+    var rank = Model.PoliceRank is JcfRank value
+        ? Html.GetEnumSelectList<JcfRank>().FirstOrDefault(item => item.Value == ((int)value).ToString())?.Text
+        : null;
+}
+<header class="page-heading">
+    <div><h1>@ViewData["Title"]</h1><p>Review your PMIS account details.</p></div>
+</header>
+<div class="profile-layout">
+    <section class="panel">
+        <header class="panel-heading"><h2>Account details</h2></header>
+        <dl class="profile-details">
+            <div><dt>Username</dt><dd>@Model.UserName</dd></div>
+            <div><dt>Email</dt><dd>@(Model.Email ?? "Not recorded")</dd></div>
+            <div><dt>Formation</dt><dd>@(Model.Division ?? "Unassigned")</dd></div>
+            <div><dt>PMIS roles</dt><dd>@(roles.Count == 0 ? "Unassigned" : string.Join(", ", roles))</dd></div>
+            <div><dt>Personnel type</dt><dd>@(isOfficer ? "Police Officer" : Model.PersonnelType == PersonnelType.Civilian ? "Civilian" : "Not recorded")</dd></div>
+            @if (Model.PersonnelType.HasValue)
+            {
+                <div><dt>@(isOfficer ? "Regulation number" : "Employment number")</dt><dd>@(Model.PersonnelNumber ?? "Not recorded")</dd></div>
+            }
+            @if (isOfficer)
+            {
+                <div><dt>JCF rank</dt><dd>@(rank ?? "Not recorded")</dd></div>
+            }
+        </dl>
+        <p class="panel-footer">Contact your System Administrator to correct your account details or request a password reset.</p>
+    </section>
+    @if (ViewData["CanChangePassword"] is true)
+    {
+        <section class="panel">
+            <header class="panel-heading"><h2>Account security</h2></header>
+            <div class="p-3"><a asp-action="Password" class="btn btn-primary">Change password</a></div>
+        </section>
+    }
+</div>

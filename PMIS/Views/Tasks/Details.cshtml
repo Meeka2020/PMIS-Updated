@@ -1,0 +1,385 @@
+@model ProjectTask
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = Model.Subject;
+    var project = Model.Project!;
+    var manager = ViewData["CanManage"] is true;
+    var canEditTask = ViewData["CanEditTask"] is true;
+    var canReadUpdates = ViewData["CanReadTaskUpdates"] is true;
+    var canDiscuss = ViewData["CanViewTaskDiscussion"] is true;
+    var canPublishDiscussion = ViewData["CanPublishDiscussion"] is true;
+    var canSendDiscussion = ViewData["CanSendDiscussionUpdate"] is true;
+    var taskUpdates = (IReadOnlyList<TaskWorkUpdate>)ViewData["ManagerTaskUpdates"]!;
+    var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var canSetStatus = ViewData["CanSetStatus"] is true;
+    var canSubmitDeliverable = ViewData["CanSubmitDeliverable"] is true;
+    var canLogIssue = ViewData["CanLogTaskIssue"] is true;
+    var cancelled = Model.Status == ProjectTask.CancelledStatus;
+    var overdue = !cancelled && Model.Status != ProjectTask.CompletedStatus && Model.EndDate.Date < DateTime.Today;
+    var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
+    var bucketNames = project.GetBoardPhaseNames();
+    var phases = Html.GetEnumSelectList<LifecyclePhase>().ToDictionary(item => int.Parse(item.Value), item => item.Text);
+    var assigned = Model.AssignedUserIds.ToArray();
+    var currentPhase = project.GetTaskBoardPhase(Model);
+    var messages = (IReadOnlyList<TaskComment>)ViewData["TaskMessages"]!;
+    var deliverables = messages.Where(item => item.IsDeliverable).Reverse().ToArray();
+    var comments = messages.Where(item => !item.IsDeliverable).ToArray();
+    var showDelivery = canReadUpdates && (canSubmitDeliverable || canLogIssue || deliverables.Length > 0);
+    var taskNotes = ViewData.ModelState.TryGetValue("notes", out var attemptedNotes) ? attemptedNotes.AttemptedValue : Model.Notes;
+    string NameFor(int id) => names.GetValueOrDefault(id) ?? "Account";
+}
+<div class="project-page task-workspace">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-controller="Projects" asp-action="Index">Projects</a><span>/</span>
+        <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID" asp-route-view="board">@project.ProjectName</a><span>/</span>
+        <span aria-current="page">Task details</span>
+    </nav>
+    <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID" asp-route-view="board"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Board</a>
+    <header class="task-workspace-header">
+        <span class="card-code">TASK-@Model.Id.ToString("D3")</span>
+        <div class="task-title-row">
+            <h1>@Model.Subject</h1><span class="status-badge" data-status="@Model.Status">@Model.Status</span>
+            @if (overdue) { <span class="badge text-bg-danger">Overdue</span> }
+            @if (manager && project.ProjectStatus != "Completed")
+            {
+                <partial name="_TaskActions" model='(Model, "details")' />
+            }
+        </div>
+        <div class="task-people">
+            @if (manager)
+            {
+                <a asp-action="Assign" asp-route-id="@Model.Id" asp-route-fromTask="true" class="board-assign-icon" aria-label="Manage assignees" title="Manage assignees"><i class="bi bi-person-plus" aria-hidden="true"></i></a>
+            }
+            <partial name="_TaskAssigneeAvatars" model="(Model, names, manager, true)" />
+            @if (assigned.Length > 0)
+            {
+                <span class="field-note">@assigned.Length of @project.TaskAssigneeLimit assignees</span>
+            }
+            @if (manager)
+            {
+                <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@project.ProjectID">View project risks</a>
+            }
+            @if (manager)
+            {
+                <a asp-action="Edit" asp-route-id="@Model.Id">Edit task dates</a>
+            }
+            @if (showDelivery)
+            {
+                <a href="#task-delivery">Deliverables and issues</a>
+            }
+        </div>
+    </header>
+    <div class="task-details-scroll portfolio-scroll-edge" role="region" aria-label="Task details, discussion, deliverables and issues" tabindex="0">
+    <div class="task-workspace-grid">
+        <section class="panel" aria-labelledby="task-fields-heading">
+            <header class="panel-heading"><h2 id="task-fields-heading">Task details</h2></header>
+            <fieldset class="task-workspace-body" disabled="@(!canEditTask)">
+                <form id="task-fields" asp-action="SaveDetails" asp-route-id="@Model.Id" method="post">
+                    <input type="hidden" name="version" value="@Model.Version" />
+                    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+                    <div class="task-field-grid">
+                        <div><label for="task-status" class="form-label">Status</label><select id="task-status" name="status" class="form-select" disabled="@(!canSetStatus)">
+                            @if (cancelled) { <option selected>Cancelled</option> }
+                            @foreach (var option in ProjectTask.Statuses) { <option selected="@(option == Model.Status)">@option</option> }
+                        </select></div>
+                        <div><label for="task-priority" class="form-label">Priority</label><select id="task-priority" name="priority" class="form-select" disabled="@(!canEditTask)">
+                            @foreach (var option in ProjectTask.Priorities) { <option selected="@(option == Model.Priority)">@option</option> }
+                        </select></div>
+                        @if (manager)
+                        {
+                            <div><label for="task-start" class="form-label">Start date</label><input id="task-start" name="startDate" type="date" value="@Model.StartDate.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                            <div><label for="task-due" class="form-label">Due date</label><input id="task-due" name="endDate" type="date" value="@Model.EndDate.ToString("yyyy-MM-dd")" class="form-control" required /></div>
+                        }
+                        else
+                        {
+                            <div><span class="form-label">Start date</span><br /><time datetime="@Model.StartDate.ToString("yyyy-MM-dd")">@Model.StartDate.ToString("dd/MM/yyyy")</time></div>
+                            <div><span class="form-label">Due date</span><br /><time datetime="@Model.EndDate.ToString("yyyy-MM-dd")">@Model.EndDate.ToString("dd/MM/yyyy")</time></div>
+                        }
+                        <div><label for="task-phase" class="form-label">Phase bucket</label><select id="task-phase" name="phase" class="form-select" disabled="@(!manager)">
+                            <option value="">Use milestone phase</option>
+                            @foreach (var phase in project.GetBoardPhases())
+                            {
+                                <option value="@phase" selected="@(phase == Model.BoardPhase)">@bucketNames.GetValueOrDefault(phase, phases.GetValueOrDefault(phase) ?? "Phase bucket")</option>
+                            }
+                        </select>
+                        @if (Model.BoardPhase is null && currentPhase is { } inherited) { <small class="field-note">@bucketNames.GetValueOrDefault(inherited, phases.GetValueOrDefault(inherited) ?? "Phase bucket")</small> }
+                        </div>
+                        <div><label for="task-milestone" class="form-label">Linked milestone</label><select id="task-milestone" name="milestoneId" class="form-select" disabled="@(!manager)">
+                            <option value="">No milestone</option>
+                            @foreach (var milestone in project.Milestones.OrderBy(item => item.TargetDate).ThenBy(item => item.Title))
+                            {
+                                <option value="@milestone.Id" selected="@(milestone.Id == Model.MilestoneId)">@milestone.Title</option>
+                            }
+                        </select></div>
+                    </div>
+                </form>
+                <section id="task-checklist" class="task-workspace-section" aria-labelledby="checklist-heading">
+                    <div class="task-checklist-heading">
+                        <h3 id="checklist-heading">Checklist <small class="field-note">@Model.Checklist.Count(item => item.Completed) of @Model.Checklist.Count complete</small></h3>
+                        <form asp-action="UpdateChecklist" asp-route-id="@Model.Id" method="post" class="form-check">
+                            <input type="hidden" name="operation" value="visibility" />
+                            <input id="checklist-board-visibility" type="checkbox" class="form-check-input" name="showOnBoard" value="true"
+                                   checked="@Model.ShowChecklistOnBoard" onchange="this.form.requestSubmit()" />
+                            <label class="form-check-label" for="checklist-board-visibility">Show in board view</label>
+                            <noscript><button type="submit" class="btn btn-sm btn-outline-primary">Save</button></noscript>
+                        </form>
+                    </div>
+                    @{ var checklist = Model.Checklist.OrderBy(item => item.Position).ThenBy(item => item.Id).ToArray(); }
+                    @for (var index = 0; index < checklist.Length; index++)
+                    {
+                        var item = checklist[index];
+                        <form asp-action="UpdateChecklist" asp-route-id="@Model.Id" method="post" class="task-checklist-row">
+                            <input type="hidden" name="itemId" value="@item.Id" />
+                            <input type="hidden" name="completed" value="@(!item.Completed ? "true" : "false")" />
+                            <button class="task-checklist-icon" type="submit" name="operation" value="toggle" aria-label="@(item.Completed ? "Reopen" : "Complete") @item.Text">
+                                <i class="bi @(item.Completed ? "bi-check-circle-fill" : "bi-circle")" aria-hidden="true"></i>
+                            </button>
+                            <span>@item.Text</span>
+                            <span class="task-checklist-actions">
+                                <button class="task-checklist-icon" type="submit" name="operation" value="up" disabled="@(index == 0)" title="Move up" aria-label="Move @item.Text up"><i class="bi bi-chevron-up" aria-hidden="true"></i></button>
+                                <button class="task-checklist-icon" type="submit" name="operation" value="down" disabled="@(index == checklist.Length - 1)" title="Move down" aria-label="Move @item.Text down"><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+                                <button class="task-checklist-icon" type="button" data-checklist-add-after="@item.Id" title="Add item below" aria-label="Add an item after @item.Text"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                                <button class="task-checklist-icon task-checklist-delete" type="submit" name="operation" value="remove" title="Delete item" aria-label="Delete @item.Text"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </span>
+                        </form>
+                    }
+                    <form asp-action="UpdateChecklist" asp-route-id="@Model.Id" method="post" class="task-checklist-entry">
+                        <input id="checklist-add-after" type="hidden" name="itemId" />
+                        <i class="bi bi-circle" aria-hidden="true"></i>
+                        <label for="checklist-text" class="visually-hidden">New checklist item</label>
+                        <input id="checklist-text" name="text" class="form-control" placeholder="@(checklist.Length == 0 ? "Add steps to complete this task" : "Add an item")" maxlength="200" required />
+                        <button class="task-checklist-icon" name="operation" value="add" type="submit" title="Add checklist item" aria-label="Add checklist item"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                    </form>
+                </section>
+                @if (canEditTask || canDiscuss)
+                {
+                    <section id="task-notes-section" class="task-workspace-section" aria-labelledby="task-notes-title">
+                        <h3 id="task-notes-title">Task Notes</h3>
+                        @if (canEditTask)
+                        {
+                            <partial name="_TaskMessageEditor" model='("task-notes", "notes", "Task Notes",
+                                "Add observations or implementation notes", taskNotes, 5, 4000, "task-fields", false)' />
+                        }
+                        else if (!string.IsNullOrWhiteSpace(Model.Notes))
+                        {
+                            <div class="task-note-body" data-task-note-body>@Model.Notes</div>
+                        }
+                        else
+                        {
+                            <p class="field-note mb-0">No notes recorded.</p>
+                        }
+                    </section>
+                }
+                @if (canEditTask)
+                {
+                    <div class="task-save-row"><button class="btn btn-primary" type="submit" form="task-fields">Save changes</button></div>
+                }
+            </fieldset>
+            @if (taskUpdates.Count > 0)
+            {
+                <details class="task-workspace-body pt-0">
+                    <summary>Recorded task changes</summary>
+                    <div class="task-note-history mt-2" role="region" aria-label="Recorded task changes" tabindex="0">
+                        @foreach (var update in taskUpdates)
+                        {
+                            <article class="task-comment">
+                                <header>
+                                    <strong>@NameFor(update.AuthorId)</strong>
+                                    <time datetime="@update.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")">@JamaicaTime.FromUtc(update.CreatedAt).ToString("dd MMM yyyy h:mm tt")</time>
+                                </header>
+                                @if (!string.IsNullOrWhiteSpace(update.Changes)) { <p>@update.Changes</p> }
+                                @if (!string.IsNullOrWhiteSpace(update.Note)) { <div class="task-note-body" data-task-note-body>@update.Note</div> }
+                            </article>
+                        }
+                    </div>
+                </details>
+            }
+        </section>
+        <section class="panel task-discussion" id="task-discussion" aria-labelledby="discussion-heading">
+            <header class="panel-heading"><h2 id="discussion-heading">Task Discussion</h2></header>
+            <div class="task-workspace-body task-discussion-messages">
+                @if (!canDiscuss)
+                {
+                    <p class="field-note">Discussion is available to project team members, team leads, and project managers.</p>
+                }
+                else
+                {
+                <div class="task-discussion-history" role="region" aria-label="Discussion history" tabindex="@(comments.Length > 0 ? "0" : null)">
+                @if (comments.Length == 0) { <p class="field-note">No comments yet.</p> }
+                @foreach (var comment in comments)
+                {
+                    <article class="task-comment">
+                        <header>
+                            <strong>@NameFor(comment.AuthorId)</strong>
+                            <div class="task-comment-actions">
+                                <time datetime="@comment.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")">@comment.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
+                                @if (!cancelled && (manager || accountId == comment.AuthorId.ToString()))
+                                {
+                                    <form asp-action="DeleteComment" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('Delete this message?');">
+                                        <input type="hidden" name="commentId" value="@comment.Id" />
+                                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete message" aria-label="Delete message"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                    </form>
+                                }
+                            </div>
+                        </header>
+                        <p class="field-note">@(comment.IsPrivateUpdate ? "Project Manager and author" : "Project team")</p>
+                        <div class="task-note-body" data-task-note-body>@comment.Text</div>
+                    </article>
+                }
+                </div>
+                @if (!cancelled && (canPublishDiscussion || canSendDiscussion))
+                {
+                var actionLabel = canPublishDiscussion ? "Publish to Project Team" : "Send to Project Manager";
+                <form asp-action="AddComment" asp-route-id="@Model.Id" method="post" class="task-discussion-composer">
+                    <div class="task-discussion-compose-row">
+                        <partial name="_TaskMessageEditor" model='("task-comment-text", "text",
+                            canPublishDiscussion ? "Discussion message" : "Progress update", "Add a comment",
+                            ViewData["DiscussionDraft"] as string, 2, 2000, (string?)null, true)' />
+                        <button class="btn btn-outline-primary task-discussion-send" type="submit" aria-label="@actionLabel" title="@actionLabel">
+                            <i class="bi bi-send" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    @Html.ValidationMessage("text", null, new { @class = "text-danger" })
+                    <p class="task-discussion-audience field-note mt-1 mb-0">@(canPublishDiscussion ? "Visible to everyone assigned to this project." : "Visible to you and the Project Manager.")</p>
+                </form>
+                }
+                }
+            </div>
+        </section>
+    </div>
+    @if (showDelivery)
+    {
+        <section class="panel mt-3" id="task-delivery" aria-labelledby="task-delivery-heading">
+            <header class="panel-heading"><h2 id="task-delivery-heading">Deliverables and issues</h2></header>
+            <div class="task-workspace-body">
+                @if (canSubmitDeliverable || canLogIssue)
+                {
+                    <div class="field-pair mb-3">
+                        @if (canSubmitDeliverable)
+                        {
+                        <form asp-action="SubmitDeliverable" asp-route-id="@Model.Id" method="post">
+                            <label class="form-label" for="deliverable-evidence">Deliverable summary or document reference</label>
+                            <textarea class="form-control mb-2" id="deliverable-evidence" name="evidence" rows="4" maxlength="2000" required></textarea>
+                            <button class="btn btn-primary" type="submit">Submit deliverable</button>
+                        </form>
+                        }
+                        @if (canLogIssue)
+                        {
+                        <form asp-action="LogTaskIssue" asp-route-id="@Model.Id" method="post">
+                            <label class="form-label" for="task-issue-title">Issue title</label>
+                            <input class="form-control mb-2" id="task-issue-title" name="title" maxlength="200" required />
+                            <label class="form-label" for="task-issue-description">Describe the issue</label>
+                            <textarea class="form-control mb-2" id="task-issue-description" name="description" rows="4" maxlength="4000" required></textarea>
+                            <button class="btn btn-outline-primary" type="submit">Log issue</button>
+                        </form>
+                        }
+                    </div>
+                }
+                <h3 class="h6">Submitted deliverables</h3>
+                @if (deliverables.Length == 0) { <p class="field-note">No deliverables submitted.</p> }
+                @foreach (var deliverable in deliverables)
+                {
+                    <article class="task-comment mb-2">
+                        <header><strong>@NameFor(deliverable.AuthorId)</strong><time>@deliverable.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</time></header>
+                        <p class="record-overview-notes">@deliverable.Text</p>
+                    </article>
+                }
+            </div>
+        </section>
+    }
+    </div>
+</div>
+@section Scripts {
+    <script>
+        const checklistText = document.getElementById('checklist-text');
+        const addAfter = document.getElementById('checklist-add-after');
+        document.querySelectorAll('[data-checklist-add-after]').forEach(button => {
+            button.addEventListener('click', () => {
+                addAfter.value = button.dataset.checklistAddAfter;
+                checklistText.placeholder = 'Add an item below the selected row';
+                checklistText.focus();
+            });
+        });
+        checklistText.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                addAfter.value = '';
+                checklistText.placeholder = 'Add an item';
+            }
+        });
+        const marks = { bold: '**', italic: '_', underline: '++', strike: '~~' };
+        const tags = { '**': 'strong', '_': 'em', '++': 'u', '~~': 's' };
+        function renderNote(noteText, target) {
+            target.replaceChildren();
+            let list = null;
+            for (const line of noteText.split(/\r?\n/)) {
+                const listMatch = /^(-|\d+\.) (.*)$/.exec(line);
+                let container;
+                if (listMatch) {
+                    const tag = listMatch[1] === '-' ? 'UL' : 'OL';
+                    if (list?.tagName !== tag) {
+                        list = document.createElement(tag);
+                        target.append(list);
+                    }
+                    container = list.appendChild(document.createElement('li'));
+                } else {
+                    list = null;
+                    container = target.appendChild(document.createElement('p'));
+                }
+                const content = listMatch ? listMatch[2] : line;
+                const pattern = /(\*\*|_|\+\+|~~)(.+?)\1/g;
+                let end = 0;
+                for (const match of content.matchAll(pattern)) {
+                    container.append(content.slice(end, match.index));
+                    const formatted = document.createElement(tags[match[1]]);
+                    formatted.textContent = match[2];
+                    container.append(formatted);
+                    end = match.index + match[0].length;
+                }
+                container.append(content.slice(end) || (content ? '' : '\u00a0'));
+            }
+        }
+        document.querySelectorAll('[data-task-note-body]').forEach(body => renderNote(body.textContent, body));
+        document.querySelectorAll('[data-task-message-editor]').forEach(editor => {
+            const toolbar = editor.querySelector('.task-notes-toolbar');
+            const notes = editor.querySelector('textarea');
+            const preview = editor.querySelector('.task-notes-preview');
+            const previewButton = toolbar.querySelector('.task-notes-preview-button');
+            toolbar.hidden = false;
+            previewButton.addEventListener('click', () => {
+                const showing = preview.hidden;
+                if (showing && !notes.value.trim()) {
+                    notes.focus();
+                    return;
+                }
+                if (showing) renderNote(notes.value, preview);
+                preview.hidden = !showing;
+                notes.hidden = showing;
+                previewButton.textContent = showing ? 'Edit' : 'Preview';
+                previewButton.setAttribute('aria-pressed', String(showing));
+                if (showing) preview.focus();
+                else notes.focus();
+            });
+            toolbar.querySelectorAll('[data-note-format]').forEach(button => {
+                button.addEventListener('click', () => {
+                    if (!preview.hidden) previewButton.click();
+                    const start = notes.selectionStart;
+                    const end = notes.selectionEnd;
+                    const text = notes.value.slice(start, end);
+                    const style = button.dataset.noteFormat;
+                    const marker = marks[style];
+                    if (marker) {
+                        notes.setRangeText(marker + text + marker, start, end, 'select');
+                        notes.setSelectionRange(start + marker.length, end + marker.length);
+                    } else {
+                        const lineStart = start > 0 ? notes.value.lastIndexOf('\n', start - 1) + 1 : 0;
+                        const nextBreak = notes.value.indexOf('\n', end);
+                        const lineEnd = nextBreak < 0 ? notes.value.length : nextBreak;
+                        const lines = notes.value.slice(lineStart, lineEnd).split('\n');
+                        notes.setRangeText(lines.map((line, index) => (style === 'bullets' ? '- ' : `${index + 1}. `) + line).join('\n'), lineStart, lineEnd, 'end');
+                    }
+                    notes.focus();
+                });
+            });
+        });
+    </script>
+}

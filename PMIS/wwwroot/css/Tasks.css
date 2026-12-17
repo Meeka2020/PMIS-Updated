@@ -1,0 +1,25 @@
+﻿
+
+.dashboard-wrapper {
+    display: flex;
+    min-height: 100vh;
+}
+
+.main-content {
+    flex: 1;
+    width: 100%;
+}
+
+.page-content {
+    padding: 25px;
+    width: 100%;
+}
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+.table-container {
+    background-color: white;
+    border-radius: 8px;
+}

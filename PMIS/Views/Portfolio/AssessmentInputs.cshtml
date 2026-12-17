@@ -1,0 +1,59 @@
+@model ProjectRiskInputs
+@{
+    ViewData["Title"] = "Risk assessment inputs";
+    var project = (Project)ViewData["Project"]!;
+    var dependencies = (IReadOnlyList<ProjectDependency>)ViewData["Dependencies"]!;
+}
+<a asp-controller="Projects" asp-action="Details" asp-route-id="@project.ProjectID" class="back-link">Back to project</a>
+<header class="page-heading">
+    <div><h1>Risk assessment inputs</h1><p>@project.ProjectName</p></div>
+    <a asp-action="Risks" asp-route-projectId="@project.ProjectID" class="btn btn-outline-primary">View generated risks</a>
+</header>
+<div class="row g-3">
+    <div class="col-lg-5">
+        <section class="panel">
+            <header class="panel-heading"><h2>Project budget and resource hours</h2></header>
+            <form asp-action="SaveAssessmentInputs" asp-route-id="@project.ProjectID" method="post" class="p-3">
+                <input asp-for="Version" type="hidden" />
+                <div asp-validation-summary="All" class="text-danger"></div>
+                <p>Budget baseline <strong>J$@project.Budget.ToString("N2")</strong></p>
+                <p class="field-note">Leave unknown amounts blank. Enter allocated and available hours for the same period.</p>
+                <label asp-for="ActualCost" class="form-label"></label>
+                <input asp-for="ActualCost" type="number" min="0" step="0.01" class="form-control mb-3" />
+                <label asp-for="AllocatedHours" class="form-label"></label>
+                <input asp-for="AllocatedHours" type="number" min="0" step="0.01" class="form-control mb-3" />
+                <label asp-for="AvailableHours" class="form-label"></label>
+                <input asp-for="AvailableHours" type="number" min="0" step="0.01" class="form-control mb-3" />
+                <button class="btn btn-primary">Save inputs</button>
+            </form>
+        </section>
+    </div>
+    <div class="col-lg-7">
+        <section class="panel">
+            <header class="panel-heading"><h2>External dependencies</h2></header>
+            @foreach (var item in dependencies.Append(new ProjectDependency()))
+            {
+                var isNew = item.Id == 0;
+                <form asp-action="SaveDependency" asp-route-id="@project.ProjectID"
+                      asp-route-dependencyId="@(isNew ? null : item.Id)" method="post" class="row g-2 p-3 m-0 border-bottom">
+                    <input name="Version" value="@item.Version" type="hidden" />
+                    <div class="col-sm">
+                        <label for="dependency-title-@item.Id" class="form-label">External deliverable</label>
+                        <input id="dependency-title-@item.Id" name="Title" value="@item.Title" required maxlength="180" class="form-control" />
+                    </div>
+                    <div class="col-sm">
+                        <label for="dependency-date-@item.Id" class="form-label">Planned delivery</label>
+                        <input id="dependency-date-@item.Id" name="PlannedDelivery" value="@item.PlannedDelivery?.ToString("yyyy-MM-dd")" type="date" required class="form-control" />
+                    </div>
+                    <div class="col-sm-auto align-self-end">
+                        @if (!isNew)
+                        {
+                            <label class="form-check-label"><input type="checkbox" class="form-check-input" name="Delivered" value="true" checked="@item.Delivered" /> Delivered</label>
+                        }
+                        <button class="btn btn-outline-primary">@(isNew ? "Add dependency" : "Save")</button>
+                    </div>
+                </form>
+            }
+        </section>
+    </div>
+</div>

@@ -1,0 +1,141 @@
+@model Project
+@{
+    var today = DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
+    var projectOpen = Model.ProjectStatus is "Upcoming" or "Active" or "Delayed";
+    var canManage = Model.ProjectStatus != Project.CancelledStatus &&
+        (User.IsInRole(Role.Manager) || User.IsInRole(Role.CommandingOfficer) || User.IsInRole(Role.Administrator));
+    var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
+    var accountId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    var delayIds = (HashSet<int>)ViewData["MilestoneDelayIds"]!;
+    var dateRequests = (ILookup<int, MilestoneDateRequest>)ViewData["MilestoneDateRequests"]!;
+    var canReviewDates = projectOpen && Model.ManagerID == accountId && User.IsInRole(Role.Manager);
+    var taskLists = Model.Tasks.ToLookup(task => task.MilestoneId);
+    var rows = Model.Milestones.OrderBy(item => item.TargetDate).ThenBy(item => item.Id).ToList();
+    const int pageSize = 5;
+    var requestedPage = (int)ViewData["MilestonePage"]!;
+    if (ViewData["FocusedMilestoneId"] is int milestoneId && rows.FindIndex(item => item.Id == milestoneId) is var index && index >= 0)
+        requestedPage = index / pageSize + 1;
+    var pagination = new ListPagination(requestedPage, rows.Count, pageSize, "Details", "milestones",
+        new() { ["id"] = Model.ProjectID.ToString(), ["view"] = "milestones" }, "milestonePage", "project-milestone-results");
+    var statuses = rows.ToDictionary(item => item.Id, item => item.StatusOn(today, taskLists[item.Id].ToList()));
+}
+<header class="page-heading">
+    <div><h1>Project Milestones</h1><p>Set project checkpoints and track progress from their linked board tasks.</p></div>
+    @if (canManage)
+    {
+        <a asp-action="EditMilestone" asp-route-id="@Model.ProjectID" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add milestone</a>
+    }
+</header>
+<div class="record-summary mb-3">
+    <div class="panel p-3"><strong>@rows.Count</strong> Total milestones</div>
+    <div class="panel p-3"><strong>@statuses.Values.Count(status => status == "Completed")</strong> Completed</div>
+    <div class="panel p-3"><strong>@statuses.Values.Count(status => status == "In progress")</strong> In progress</div>
+    <div class="panel p-3"><strong>@statuses.Values.Count(status => status == "Overdue")</strong> Overdue</div>
+</div>
+@if (rows.Count == 0)
+{
+    <p class="panel panel-empty">No milestones have been added to this project.</p>
+}
+else
+{
+    <div id="project-milestone-results" class="row g-3">
+        @foreach (var milestone in rows.Skip(pagination.Offset).Take(pagination.PageSize))
+        {
+            var tasks = taskLists[milestone.Id].OrderBy(task => task.EndDate).ThenBy(task => task.Id).ToList();
+            var complete = tasks.Count(task => task.Status == ProjectTask.CompletedStatus);
+            var status = statuses[milestone.Id];
+            var progress = ProjectMilestone.CalculateProgress(complete, tasks.Count);
+            var myTasks = tasks.Where(task => task.AssignedUserIds.Contains(accountId)).ToArray();
+            var requests = dateRequests[milestone.Id].Where(item => canManage || item.RequestedById == accountId).ToList();
+            var pending = requests.FirstOrDefault(item => item.Status == ProjectDecision.Submitted);
+            <div class="col-md-6 col-xl-4">
+                <section class="panel h-100" id="milestone-@milestone.Id">
+                    <header class="panel-heading"><h2>@milestone.Title</h2><span class="status-badge" data-status="@status">@status</span></header>
+                    <div class="p-3">
+                        <p class="mb-2">Target @milestone.TargetDate.ToString("dd MMM yyyy")</p>
+                        @if (progress is decimal percent)
+                        {
+                            <strong>@percent.ToString("0.##")%</strong>
+                            <progress class="w-100" aria-label="Milestone completion" max="100"
+                                      value="@percent.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress>
+                            <p>@complete of @tasks.Count linked tasks completed</p>
+                            <p><a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="board"
+                                  asp-route-boardMilestone="@milestone.Id">View tasks on board</a></p>
+                            <ul class="list-unstyled">
+                                @foreach (var task in tasks)
+                                {
+                                    <li class="mb-2"><a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="board" asp-route-taskId="@task.Id" asp-fragment="task-details">@task.Subject</a> <small>@task.Status</small></li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <p>No linked tasks</p>
+                        }
+                        @if (canManage)
+                        {
+                            @if (tasks.Count > 0)
+                            {
+                                <h3 class="h6">Progress by assignee</h3>
+                                <ul>
+                                    @foreach (var group in tasks.SelectMany(task => task.AssignedUserIds.Select(userId => (userId, task.Status)))
+                                        .GroupBy(item => item.userId).OrderBy(group => names.GetValueOrDefault(group.Key)))
+                                    {
+                                        <li>@(names.GetValueOrDefault(group.Key) ?? $"Account {group.Key}") · @group.Count(item => item.Status == ProjectTask.CompletedStatus) of @group.Count() assigned tasks completed</li>
+                                    }
+                                </ul>
+                            }
+                            <a asp-action="EditMilestone" asp-route-id="@Model.ProjectID" asp-route-milestoneId="@milestone.Id">Edit milestone and linked tasks</a>
+                        }
+                        @if (myTasks.Length > 0)
+                        {
+                            var myCompleted = myTasks.Count(task => task.Status == ProjectTask.CompletedStatus);
+                            <h3 class="h6 mt-3">My Progress</h3>
+                            <p class="mb-0">@myCompleted of @myTasks.Length assigned tasks completed
+                                (@Project.CalculateTaskProgress(myCompleted, myTasks.Length).ToString("0.##")%)</p>
+                        }
+                        @if (projectOpen && User.IsInRole(Role.Staff) && status == "Overdue" && delayIds.Contains(milestone.Id) &&
+                            !dateRequests[milestone.Id].Any(item => item.Status == ProjectDecision.Submitted))
+                        {
+                            <details class="mt-3">
+                                <summary>Request a new target date</summary>
+                                <form method="post" asp-action="RequestMilestoneDate" asp-route-id="@Model.ProjectID" asp-route-milestoneId="@milestone.Id">
+                                    <label class="form-label mt-2">Proposed target date
+                                        <input name="proposedDate" class="form-control" type="date" min="@today.ToString("yyyy-MM-dd")" required />
+                                    </label>
+                                    <label class="form-label d-block">Reason
+                                        <textarea name="reason" class="form-control" maxlength="1000" rows="2" required></textarea>
+                                    </label>
+                                    <button class="btn btn-outline-primary btn-sm">Send to project manager</button>
+                                </form>
+                            </details>
+                        }
+                        @if (requests.Count > 0)
+                        {
+                            <h3 class="h6 mt-3">Target date requests</h3>
+                            @foreach (var request in requests)
+                            {
+                                <p class="mb-2">@request.PreviousDate.ToString("dd MMM yyyy") → @request.ProposedDate.ToString("dd MMM yyyy")
+                                    <span class="status-badge">@request.Status</span><br />@request.Reason
+                                    @if (request.DecisionReason is not null) { <br /><strong>Decision</strong> @request.DecisionReason }
+                                </p>
+                            }
+                        }
+                        @if (canReviewDates && pending is not null)
+                        {
+                            <form method="post" asp-action="DecideMilestoneDate" asp-route-id="@Model.ProjectID" asp-route-requestId="@pending.Id">
+                                <input type="hidden" name="version" value="@pending.Version" />
+                                <label class="form-label d-block">Decision reason
+                                    <textarea name="reason" class="form-control" maxlength="1000" rows="2" required></textarea>
+                                </label>
+                                <button name="approve" value="true" class="btn btn-primary btn-sm">Approve date</button>
+                                <button name="approve" value="false" class="btn btn-outline-danger btn-sm">Reject date</button>
+                            </form>
+                        }
+                    </div>
+                </section>
+            </div>
+        }
+    </div>
+    <partial name="_ListPagination" model="pagination" />
+}

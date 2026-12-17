@@ -1,0 +1,158 @@
+@model ResourceRequestForm
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = "Request Resource";
+    var projects = (IReadOnlyList<Project>)ViewData["Projects"]!;
+    var formations = projects.Select(project => project.Division).Distinct().Order().ToArray();
+}
+<div class="project-page scroll-editor-page">
+<a asp-action="Requests" class="back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to requests</a>
+<header class="project-create-heading">
+    <span class="project-create-icon" aria-hidden="true"><i class="bi bi-cart-plus"></i></span>
+    <div><h1>@ViewData["Title"]</h1><p>Choose a project and the stock it needs. Approval reserves the requested quantity.</p></div>
+</header>
+<div class="portfolio-scroll portfolio-scroll-edge" role="region" aria-label="Resource request form" tabindex="0">
+@if (ViewData["HasResources"] is true && ViewData["HasProjects"] is true)
+{
+    <form asp-action="NewRequest" method="post" class="record-editor resource-request-editor" data-validate>
+        <div asp-validation-summary="ModelOnly" class="text-danger" role="alert" tabindex="-1"></div>
+        <div class="resource-request-grid">
+        <div class="record-edit-main">
+        <fieldset class="record-edit-card">
+            <legend>Project Manager</legend>
+            <div class="record-edit-fields">
+                <strong>@ViewData["Requester"]</strong>
+            </div>
+        </fieldset>
+        <fieldset class="record-edit-card">
+        <legend>Project details</legend>
+        <div class="record-edit-fields">
+        <div>
+            <label asp-for="Formation" class="form-label"></label>
+            <select asp-for="Formation" asp-items="new SelectList(formations)" class="form-select" data-formation-search>
+                <option value="">All formations</option>
+            </select>
+            <span asp-validation-for="Formation" class="text-danger"></span>
+        </div>
+        <div class="mb-3">
+            <label asp-for="ProjectId" class="form-label"></label>
+            <select asp-for="ProjectId" class="form-select" aria-describedby="ProjectId-error">
+                <option value="">Choose a project</option>
+                @foreach (var project in projects)
+                {
+                    <option value="@project.ProjectID" data-formation="@project.Division">@project.ProjectName</option>
+                }
+            </select>
+            <span asp-validation-for="ProjectId" id="ProjectId-error" class="text-danger"></span>
+        </div>
+        </div>
+        </fieldset>
+        </div>
+        <aside id="resource-project-preview" class="panel record-overview" aria-labelledby="resource-project-preview-heading" hidden>
+            <header class="panel-heading"><h2 id="resource-project-preview-heading">Project overview</h2></header>
+            <div id="resource-project-preview-details" aria-live="polite"></div>
+        </aside>
+        @foreach (var project in projects)
+        {
+            <template id="request-project-@project.ProjectID">
+                <dl>
+                    <dt>Project</dt><dd><strong>@project.ProjectName</strong> · @project.ProjectCode</dd>
+                    <dt>Formation</dt><dd>@project.Division</dd>
+                    <dt>Status</dt><dd><span class="status-badge" data-status="@project.ProjectStatus">@project.ProjectStatus</span></dd>
+                    <dt>Planned schedule</dt><dd>@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</dd>
+                    <dt>Planned budget</dt><dd>J$ @project.Budget.ToString("N2")</dd>
+                    @if (!string.IsNullOrWhiteSpace(project.Description))
+                    {
+                        <dt>Description</dt><dd class="record-overview-notes">@project.Description</dd>
+                    }
+                </dl>
+            </template>
+        }
+        <fieldset class="record-edit-card">
+        <legend>Stock request</legend>
+        <div class="record-edit-fields">
+        <div>
+            <label asp-for="ResourceId" class="form-label"></label>
+            <select asp-for="ResourceId" asp-items='(SelectList)ViewData["Resources"]!' class="form-select" aria-describedby="ResourceId-error"><option value="">Choose a resource</option></select>
+            <span asp-validation-for="ResourceId" id="ResourceId-error" class="text-danger"></span>
+        </div>
+        <div class="mb-3">
+            <label asp-for="AllocationType" class="form-label"></label>
+            <select asp-for="AllocationType" asp-items="Html.GetEnumSelectList<ResourceAllocationType>()" class="form-select" required aria-describedby="AllocationType-error">
+                <option value="">Choose an allocation type</option>
+            </select>
+            <span asp-validation-for="AllocationType" id="AllocationType-error" class="text-danger"></span>
+        </div>
+        <div class="mb-3" id="temporary-allocation-details">
+            <p class="mb-2"><strong>Return to</strong> HQ</p>
+            <label asp-for="ReturnDueDate" class="form-label"></label>
+            <input asp-for="ReturnDueDate" type="date" class="form-control" aria-describedby="ReturnDueDate-error" />
+            <span asp-validation-for="ReturnDueDate" id="ReturnDueDate-error" class="text-danger"></span>
+        </div>
+        <p class="mb-3" id="permanent-allocation-details"><strong>Receiving Formation</strong> <span>Uses the selected project's formation.</span></p>
+        <div class="mb-3">
+            <label asp-for="Quantity" class="form-label"></label>
+            <input asp-for="Quantity" class="form-control" aria-describedby="Quantity-error" />
+            <span asp-validation-for="Quantity" id="Quantity-error" class="text-danger"></span>
+        </div>
+        <div class="mb-3">
+            <label asp-for="Purpose" class="form-label"></label>
+            <textarea asp-for="Purpose" class="form-control" rows="4" aria-describedby="Purpose-error"></textarea>
+            <span asp-validation-for="Purpose" id="Purpose-error" class="text-danger"></span>
+        </div>
+        </div>
+        </fieldset>
+        </div>
+        <div class="editor-actions record-edit-actions"><a asp-action="Requests" class="btn btn-outline-secondary">Cancel</a><button type="submit" class="btn btn-inventory">Submit request</button></div>
+    </form>
+}
+else { <p class="panel panel-empty">A resource in inventory and a project you can access are required before you can submit a request.</p> }
+</div>
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        const allocationType = document.getElementById('AllocationType');
+        if (allocationType) {
+            const project = document.getElementById('ProjectId');
+            const formation = document.getElementById('Formation');
+            const temporary = document.getElementById('temporary-allocation-details');
+            const permanent = document.getElementById('permanent-allocation-details');
+            const dueDate = document.getElementById('ReturnDueDate');
+            const preview = document.getElementById('resource-project-preview');
+            const previewDetails = document.getElementById('resource-project-preview-details');
+            const updateAllocation = () => {
+                const isTemporary = allocationType.value === '@((int)ResourceAllocationType.Temporary)';
+                temporary.hidden = !isTemporary;
+                dueDate.disabled = !isTemporary;
+                dueDate.required = isTemporary;
+                permanent.hidden = allocationType.value !== '@((int)ResourceAllocationType.Permanent)';
+                permanent.querySelector('span').textContent =
+                    project.selectedOptions[0]?.dataset.formation || 'Choose a project to see its formation.';
+            };
+            const updateProject = () => {
+                const template = document.getElementById(`request-project-${project.value}`);
+                preview.hidden = !template;
+                previewDetails.replaceChildren(template ? template.content.cloneNode(true) : '');
+                updateAllocation();
+            };
+            const filterProjects = () => {
+                let matches = 0;
+                for (const option of project.options) {
+                    if (!option.value) continue;
+                    const excluded = Boolean(option.value && formation.value && option.dataset.formation !== formation.value);
+                    if (excluded && option.selected) project.value = '';
+                    option.hidden = excluded;
+                    option.disabled = excluded;
+                    if (!excluded) matches++;
+                }
+                project.options[0].textContent = matches ? 'Choose a project' : 'No accessible projects in this formation';
+                updateProject();
+            };
+            formation.addEventListener('change', filterProjects);
+            allocationType.addEventListener('change', updateAllocation);
+            project.addEventListener('change', updateProject);
+            filterProjects();
+        }
+    </script>
+}

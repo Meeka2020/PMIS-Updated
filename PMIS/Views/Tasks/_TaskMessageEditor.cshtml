@@ -1,0 +1,17 @@
+@model (string Id, string Field, string Label, string Placeholder, string? Draft, int Rows, int Limit, string? FormId, bool Required)
+
+<div class="task-notes-editor" data-task-message-editor>
+    <label for="@Model.Id" class="visually-hidden">@Model.Label</label>
+    <div class="task-notes-toolbar" role="group" aria-label="Text formatting" hidden>
+        <button type="button" class="task-checklist-icon" data-note-format="bold" title="Bold" aria-label="Bold"><i class="bi bi-type-bold" aria-hidden="true"></i></button>
+        <button type="button" class="task-checklist-icon" data-note-format="italic" title="Italic" aria-label="Italic"><i class="bi bi-type-italic" aria-hidden="true"></i></button>
+        <button type="button" class="task-checklist-icon" data-note-format="underline" title="Underline" aria-label="Underline"><i class="bi bi-type-underline" aria-hidden="true"></i></button>
+        <button type="button" class="task-checklist-icon" data-note-format="strike" title="Strikethrough" aria-label="Strikethrough"><i class="bi bi-type-strikethrough" aria-hidden="true"></i></button>
+        <button type="button" class="task-checklist-icon" data-note-format="bullets" title="Bulleted list" aria-label="Bulleted list"><i class="bi bi-list-ul" aria-hidden="true"></i></button>
+        <button type="button" class="task-checklist-icon" data-note-format="numbers" title="Numbered list" aria-label="Numbered list"><i class="bi bi-list-ol" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-sm btn-outline-secondary task-notes-preview-button" aria-pressed="false">Preview</button>
+    </div>
+    <textarea id="@Model.Id" name="@Model.Field" class="form-control" rows="@Model.Rows" maxlength="@Model.Limit"
+              form="@Model.FormId" placeholder="@Model.Placeholder" required="@Model.Required">@Model.Draft</textarea>
+    <div class="task-notes-preview" id="@(Model.Id)-preview" aria-label="Formatted preview" tabindex="-1" hidden></div>
+</div>

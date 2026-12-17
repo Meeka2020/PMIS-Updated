@@ -1,0 +1,202 @@
+@model Project
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    var creating = Model.ProjectID == 0;
+    var charterStatus = ViewData["CharterStatus"] as string;
+    var isDraft = creating || (charterStatus is not null && charterStatus != ProjectCharter.Approved);
+    var scheduleOverdue = !isDraft && Model.EndDate.Date < DateTime.Today &&
+        Model.ProjectStatus is "Active" or "Upcoming" or "Delayed";
+}
+<form method="post" asp-action="@(creating ? "Create" : "Edit")" asp-route-id="@(creating ? (int?)null : Model.ProjectID)" class="editor project-layout-form" data-validate>
+    <input asp-for="Version" type="hidden" />
+    <div asp-validation-summary="ModelOnly" class="text-danger project-form-errors" tabindex="-1" role="alert"></div>
+
+    <div class="project-form-grid">
+    <fieldset class="project-information">
+        <legend><span class="project-section-number" aria-hidden="true">01</span> Project information</legend>
+        <div class="project-field-grid">
+            <div class="mb-3">
+                <label asp-for="ProjectCode" class="form-label">
+                    @Html.DisplayNameFor(model => model.ProjectCode)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <input asp-for="ProjectCode" aria-describedby="ProjectCode-error" class="form-control" placeholder="Enter project code" />
+                <span asp-validation-for="ProjectCode" id="ProjectCode-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="ProjectName" class="form-label">
+                    @Html.DisplayNameFor(model => model.ProjectName)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <input asp-for="ProjectName" aria-describedby="ProjectName-error" class="form-control" placeholder="Enter project name" />
+                <span asp-validation-for="ProjectName" id="ProjectName-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3 project-field-wide">
+                <label asp-for="Description" class="form-label">
+                    @Html.DisplayNameFor(model => model.Description) <span class="field-note">(optional)</span>
+                </label>
+                <textarea asp-for="Description" aria-describedby="Description-error" class="form-control" rows="3" placeholder="What is your project about?"></textarea>
+                <span asp-validation-for="Description" id="Description-error" class="text-danger"></span>
+            </div>
+        </div>
+    </fieldset>
+
+    <fieldset class="project-schedule">
+        <legend><span class="project-section-number" aria-hidden="true">02</span> Schedule and ownership</legend>
+        <div class="project-field-grid">
+            <div class="field-pair project-field-wide">
+            <div class="mb-3">
+                <label asp-for="StartDate" class="form-label">
+                    @Html.DisplayNameFor(model => model.StartDate)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <div class="project-date-input" data-project-date>
+                    <input asp-for="StartDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
+                           aria-describedby="project-date-format StartDate-error" class="form-control" required />
+                    <span class="project-date-picker" hidden><i class="bi bi-calendar3" aria-hidden="true"></i>
+                        <input type="date" aria-label="Choose start date from calendar" />
+                    </span>
+                </div>
+                <span asp-validation-for="StartDate" id="StartDate-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="EndDate" class="form-label">
+                    @Html.DisplayNameFor(model => model.EndDate)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <div class="project-date-input" data-project-date>
+                    <input asp-for="EndDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
+                           aria-describedby="project-date-format EndDate-error" class="form-control" required />
+                    <span class="project-date-picker" hidden><i class="bi bi-calendar3" aria-hidden="true"></i>
+                        <input type="date" aria-label="Choose end date from calendar" />
+                    </span>
+                </div>
+                <span asp-validation-for="EndDate" id="EndDate-error" class="text-danger"></span>
+            </div>
+            </div>
+            <p id="project-date-format" class="field-note project-field-wide">Use day/month/year, for example 04/12/2026.</p>
+            <div class="mb-3 project-field-wide">
+                <label asp-for="ManagerID" class="form-label">
+                    @Html.DisplayNameFor(model => model.ManagerID)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <select asp-for="ManagerID" aria-describedby="ManagerID-error" asp-items='(SelectList)ViewData["Managers"]!' class="form-select"><option value="">Choose a project manager</option></select>
+                <span asp-validation-for="ManagerID" id="ManagerID-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="Division" class="form-label">
+                    @Html.DisplayNameFor(model => model.Division)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <select asp-for="Division" asp-items='(SelectList)ViewData["Formations"]!' class="form-select"
+                        data-formation-search aria-describedby="Division-error" required>
+                    <option value="">Choose a formation</option>
+                </select>
+                <span asp-validation-for="Division" id="Division-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="Unit" class="form-label">
+                    @Html.DisplayNameFor(model => model.Unit)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <input asp-for="Unit" aria-describedby="Unit-error" class="form-control" placeholder="Enter unit" />
+                <span asp-validation-for="Unit" id="Unit-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="Category" class="form-label">
+                    @Html.DisplayNameFor(model => model.Category)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <input asp-for="Category" aria-describedby="Category-error" class="form-control" placeholder="Enter category" />
+                <span asp-validation-for="Category" id="Category-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="Team" class="form-label">
+                    @Html.DisplayNameFor(model => model.Team)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <input asp-for="Team" aria-describedby="Team-error" class="form-control" placeholder="Enter team" />
+                <span asp-validation-for="Team" id="Team-error" class="text-danger"></span>
+            </div>
+        </div>
+    </fieldset>
+
+    <div class="project-budget">
+        <fieldset>
+            <legend><span class="project-section-number" aria-hidden="true">03</span> Budget and progress</legend>
+            <div class="project-field-grid">
+            @if (!creating)
+            {
+                <div class="mb-3">
+                    <label asp-for="TaskAssigneeLimit" class="form-label"></label>
+                    <input asp-for="TaskAssigneeLimit" type="number" min="1" step="1" class="form-control"
+                           required aria-describedby="task-assignee-limit-help task-assignee-limit-error" />
+                    <small id="task-assignee-limit-help" class="field-note">Applies to this project. Lowering the limit keeps existing assignees.</small>
+                    <span asp-validation-for="TaskAssigneeLimit" id="task-assignee-limit-error" class="text-danger"></span>
+                </div>
+            }
+            @if (!creating && charterStatus is null)
+            {
+            <div class="mb-3">
+                <label asp-for="Sponsor" class="form-label">
+                    @Html.DisplayNameFor(model => model.Sponsor) <span class="field-note">(optional)</span>
+                </label>
+                <input asp-for="Sponsor" aria-describedby="Sponsor-error" class="form-control" placeholder="Enter sponsor" />
+                <span asp-validation-for="Sponsor" id="Sponsor-error" class="text-danger"></span>
+            </div>
+            }
+            <div class="mb-3">
+                <label asp-for="Budget" class="form-label">
+                    @Html.DisplayNameFor(model => model.Budget)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                <div class="input-group"><span class="input-group-text">J$</span><input asp-for="Budget" aria-describedby="Budget-error" class="form-control" placeholder="Enter budget amount" /></div>
+                <span asp-validation-for="Budget" id="Budget-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3">
+                <label for="project-task-progress" class="form-label">Task progress</label>
+                <div class="project-progress-control">
+                    <progress id="project-task-progress" max="100" value="@Model.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-describedby="project-task-progress-help"></progress>
+                    <span>@Model.TaskProgress.ToString("0.##")%</span>
+                </div>
+                <small id="project-task-progress-help" class="field-note">Updates when assigned users complete or reopen tasks.</small>
+            </div>
+            <div class="mb-3">
+                <label asp-for="ProjectStatus" class="form-label">
+                    @Html.DisplayNameFor(model => model.ProjectStatus)
+                    <span class="project-required" aria-hidden="true">*</span>
+                </label>
+                @if (isDraft)
+                {
+                    <p class="mb-0"><span class="status-badge" data-status="Draft">Draft</span></p>
+                    <small class="field-note">The project moves to Upcoming after sponsor approval.</small>
+                }
+                else
+                {
+                    <select asp-for="ProjectStatus" aria-describedby="@(scheduleOverdue ? "ProjectStatus-error project-schedule-health" : "ProjectStatus-error")" asp-items='new SelectList(Project.Statuses.Where(status => status != ProjectCharter.Draft))' class="form-select"><option value="">Choose a status</option></select>
+                    <span asp-validation-for="ProjectStatus" id="ProjectStatus-error" class="text-danger"></span>
+                    @if (scheduleOverdue)
+                    {
+                        <p class="field-note mb-0 mt-1" id="project-schedule-health">The planned end date of @Model.EndDate.ToString("dd MMM yyyy") has passed. The dashboard shows open projects as delayed after their planned end date, even when the saved status is Active.</p>
+                    }
+                }
+            </div>
+            </div>
+        </fieldset>
+        <aside class="project-create-tip">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                <div><strong>@(creating ? "Make your project easy to find" : "Keep your project on track")</strong><p>@(creating ? "Use the project code your team uses in reports." : "Keep the dates and budget up to date for your team.")</p></div>
+            </aside>
+    </div>
+
+    </div>
+    <div class="editor-actions">
+        <span class="project-create-note"><i class="bi bi-info-circle" aria-hidden="true"></i> @(creating ? "You can update these details later." : "Changes will be applied when you save.")</span>
+        @if (creating)
+        {
+            <button type="button" class="btn btn-outline-secondary" data-clear-project-form hidden>Clear form</button>
+        }
+        <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary">@(creating ? "Save draft and prepare charter" : "Save project")</button>
+    </div>
+</form>

@@ -1,0 +1,32 @@
+@model (ProjectTask Task, IReadOnlyDictionary<int, string?> Names, bool CanManage, bool FromTask)
+@{
+    var assignees = Model.Task.AssignedUserIds.Distinct().ToArray();
+}
+@if (assignees.Length == 0)
+{
+    <span class="field-note">Unassigned</span>
+}
+@foreach (var assigneeId in assignees)
+{
+    var name = Model.Names.GetValueOrDefault(assigneeId) ?? "Account";
+    var initials = string.Concat(name.Split(new[] { ' ', '.', '_', '-' }, StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(part => char.ToUpperInvariant(part[0])));
+    if (Model.CanManage)
+    {
+        <details class="task-assignee-menu">
+            <summary class="mini-avatar" draggable="false" title="@name" aria-label="Assignment for @name on @Model.Task.Subject">@initials</summary>
+            <div class="task-assignee-menu-panel">
+                <strong>@name</strong>
+                <form asp-controller="Tasks" asp-action="Assign" asp-route-id="@Model.Task.Id" asp-route-fromTask="@Model.FromTask" method="post">
+                    <input type="hidden" name="version" value="@Model.Task.Version" />
+                    <button type="submit" name="removeAssigneeId" value="@assigneeId" class="btn btn-outline-danger"
+                            aria-label="Remove @name from @Model.Task.Subject">Remove assignee</button>
+                </form>
+            </div>
+        </details>
+    }
+    else
+    {
+        <span class="mini-avatar" title="@name" aria-label="Assigned to @name">@initials</span>
+    }
+}

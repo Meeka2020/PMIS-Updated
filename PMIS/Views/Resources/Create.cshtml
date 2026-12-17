@@ -1,0 +1,65 @@
+﻿@model InventoryResourceForm
+@{
+    ViewData["Title"] = "New Resource";
+}
+<div class="project-page">
+    <a asp-action="Index" class="back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to inventory</a>
+    <header class="project-create-heading">
+        <span class="project-create-icon" aria-hidden="true"><i class="bi bi-box-seam"></i></span>
+        <div><h1>@ViewData["Title"]</h1><p>Create an inventory item or add received stock to an existing item.</p></div>
+    </header>
+    <div class="record-edit-grid">
+        <form asp-action="Create" method="post" class="record-edit-main" data-validate>
+            <fieldset class="record-edit-card">
+                <legend>Resource details</legend>
+                <div class="record-edit-fields">
+                    @if (ViewData["ReceiptSubmitted"] is not true)
+                    {
+                        <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+                    }
+                    <div>
+                        <label asp-for="Name" class="form-label"></label>
+                        <input asp-for="Name" class="form-control" />
+                        <span asp-validation-for="Name" class="text-danger"></span>
+                    </div>
+                    <div class="field-pair">
+                        <div>
+                            <label asp-for="Category" class="form-label"></label>
+                            <input asp-for="Category" class="form-control" />
+                            <span asp-validation-for="Category" class="text-danger"></span>
+                        </div>
+                        <div>
+                            <label asp-for="Location" class="form-label"></label>
+                            <input asp-for="Location" class="form-control" />
+                            <span asp-validation-for="Location" class="text-danger"></span>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset class="record-edit-card">
+                <legend>Opening stock</legend>
+                <div class="record-edit-fields">
+                    <div>
+                        <label asp-for="OpeningQuantity" class="form-label"></label>
+                        <input asp-for="OpeningQuantity" class="form-control" min="0" aria-describedby="opening-quantity-help" />
+                        <small id="opening-quantity-help" class="field-note">Leave this at 0 if no units were received.</small>
+                        <span asp-validation-for="OpeningQuantity" class="text-danger"></span>
+                    </div>
+                    <div>
+                        <label asp-for="OpeningReceiptNote" class="form-label"></label>
+                        <input asp-for="OpeningReceiptNote" class="form-control" />
+                        <span asp-validation-for="OpeningReceiptNote" class="text-danger"></span>
+                    </div>
+                </div>
+            </fieldset>
+            <div class="editor-actions record-edit-actions">
+                <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" class="btn btn-inventory">Save resource</button>
+            </div>
+        </form>
+        <aside id="record-receipt" class="record-edit-aside">
+            <partial name="_StockReceiptForm" model='(StockReceiptForm)ViewData["StockReceipt"]!' />
+        </aside>
+    </div>
+</div>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

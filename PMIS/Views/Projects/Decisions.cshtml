@@ -1,0 +1,132 @@
+@model ProjectDecisionPage
+@{
+    ViewData["Title"] = Model.CanDecide ? "Project Decisions" : "Changes and Closeout";
+    var project = Model.Project;
+    var latest = project.Updates.OrderByDescending(update => update.UpdatedOn).ThenByDescending(update => update.Id).FirstOrDefault();
+}
+<header class="page-heading">
+    <div><h1>Changes and Closeout</h1><p>@project.ProjectCode · @project.ProjectName</p></div>
+    @if (Model.CanDecide)
+    {
+        <a asp-action="DecisionQueue">Back to project decisions</a>
+    }
+    else
+    {
+        <a asp-action="Details" asp-route-id="@project.ProjectID">Back to project</a>
+    }
+</header>
+<section class="panel mb-3" id="project-report" aria-labelledby="project-report-title">
+    <header class="panel-heading"><h2 id="project-report-title">Project report</h2></header>
+    <dl class="update-grid p-3 mb-0">
+        <div><dt>Status</dt><dd>@project.ProjectStatus</dd></div>
+        <div><dt>Schedule</dt><dd>@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</dd></div>
+        <div><dt>Budget</dt><dd>J$ @project.Budget.ToString("N2")</dd></div>
+        @if (!Model.CanDecide)
+        {
+            <div><dt>Task progress</dt><dd>@project.Tasks.Count(task => task.Status == ProjectTask.CompletedStatus) of @project.Tasks.Count completed (@project.TaskProgress.ToString("0.##")%)</dd></div>
+            <div><dt>Active risks</dt><dd>@Model.ActiveRisks</dd></div>
+            <div><dt>Open issues</dt><dd>@Model.OpenIssues</dd></div>
+            @if (latest is not null)
+            {
+                <div><dt>Latest update · @latest.UpdatedOn.ToString("dd MMM yyyy")</dt><dd>@latest.Highlights</dd></div>
+            }
+        }
+    </dl>
+</section>
+@if (Model.CanRequestExtension)
+{
+    <section class="panel mb-3" id="schedule-extension" aria-labelledby="extension-title">
+        <header class="panel-heading"><h2 id="extension-title">Request a schedule extension</h2></header>
+        <form class="p-3" asp-action="SubmitDecision" asp-route-id="@project.ProjectID" method="post">
+            <input type="hidden" name="kind" value="@ProjectDecisionKind.Extension" />
+            @if (ViewData["ExtensionSponsors"] is Microsoft.AspNetCore.Mvc.Rendering.SelectList sponsors)
+            {
+                <label class="form-label" for="extensionSponsorId">Project Sponsor</label>
+                <select class="form-select mb-3" id="extensionSponsorId" name="extensionSponsorId" asp-items="sponsors" required>
+                    <option value="">Choose a Project Sponsor</option>
+                </select>
+            }
+            <label class="form-label" for="proposedEndDate">Proposed end date</label>
+            <input type="date" class="form-control mb-3" id="proposedEndDate" name="proposedEndDate"
+                   min="@(JamaicaTime.FromUtc(DateTime.UtcNow).Date.AddDays(1).ToString("yyyy-MM-dd"))" required />
+            <label class="form-label" for="extension-reason">Reason for the extension</label>
+            <textarea class="form-control mb-3" id="extension-reason" name="evidence" rows="3" maxlength="4000" required></textarea>
+            <button class="btn btn-primary" type="submit">Submit extension to sponsor</button>
+        </form>
+    </section>
+}
+@if (Model.CanSubmit)
+{
+    <section class="panel mb-3" aria-labelledby="submit-decision-title">
+        <header class="panel-heading"><h2 id="submit-decision-title">Submit for sponsor review</h2></header>
+        <form class="p-3" asp-action="SubmitDecision" asp-route-id="@project.ProjectID" method="post">
+            <label class="form-label" for="kind">Submission type</label>
+            <select class="form-select mb-3" id="kind" name="kind" required>
+                <option value="">Choose a type</option>
+                <option value="@ProjectDecisionKind.Change">Change request</option>
+                <option value="@ProjectDecisionKind.Closeout" disabled="@(!project.AllTasksCompleted)">Closeout</option>
+            </select>
+            @if (!project.AllTasksCompleted) { <p class="field-note">Closeout becomes available when every project task is completed.</p> }
+            <label class="form-label" for="evidence">Details or evidence</label>
+            <textarea class="form-control mb-3" id="evidence" name="evidence" rows="4" maxlength="4000" required></textarea>
+            <button class="btn btn-primary" type="submit">Submit to sponsor</button>
+        </form>
+    </section>
+}
+<section class="panel" aria-labelledby="decision-history-title">
+    <header class="panel-heading"><h2 id="decision-history-title">Requests and decisions</h2></header>
+    @if (Model.Requests.Count == 0)
+    {
+        <p class="panel-empty">No requests have been submitted.</p>
+    }
+    @foreach (var request in Model.Requests)
+    {
+        <article class="p-3 border-bottom" id="request-@request.Id">
+            <h3 class="h6">@request.KindLabel <span class="status-badge">@request.Status</span></h3>
+            <small>Submitted @request.SubmittedAt.ToString("dd MMM yyyy HH:mm") UTC</small>
+            <p class="task-notes mt-2">@request.Evidence</p>
+            @if (request.Kind == ProjectDecisionKind.Extension)
+            {
+                <p><strong>Previous end date</strong> @request.PreviousEndDate?.ToString("dd MMM yyyy") <strong class="ms-3">Proposed end date</strong> @request.ProposedEndDate?.ToString("dd MMM yyyy")</p>
+            }
+            @if (request.DecidedAt is DateTime decidedAt)
+            {
+                <p class="mb-0"><strong>Decision reason</strong> · @decidedAt.ToString("dd MMM yyyy HH:mm") UTC</p>
+                <p class="task-notes mb-0">@request.DecisionReason</p>
+            }
+            @if (Model.CanDecide && request.Status == ProjectDecision.Submitted)
+            {
+                <form asp-action="RecordProjectDecision" asp-route-id="@request.Id" method="post">
+                    <input type="hidden" name="version" value="@request.Version" />
+                    <label class="form-label" for="reason-@request.Id">Decision reason</label>
+                    <textarea class="form-control mb-2" id="reason-@request.Id" name="reason" rows="2" maxlength="1000" required></textarea>
+                    <button type="submit" name="decision" value="@ProjectDecision.Approved" class="btn btn-primary"
+                            disabled="@(request.Kind == ProjectDecisionKind.Closeout && !project.AllTasksCompleted)">@(request.Kind switch { ProjectDecisionKind.Change => "Approve change", ProjectDecisionKind.Extension => "Approve proposed date", _ => "Approve closeout" })</button>
+                    <button type="submit" name="decision" value="@ProjectDecision.Rejected" class="btn btn-outline-danger">@(request.Kind switch { ProjectDecisionKind.Change => "Reject change", ProjectDecisionKind.Extension => "Reject proposed date", _ => "Return closeout for rework" })</button>
+                    @if (request.Kind == ProjectDecisionKind.Extension)
+                    {
+                        <button type="submit" name="decision" value="@ProjectDecision.Cancelled" class="btn btn-danger"
+                                onclick="return confirm('Cancel the project, all its tasks, and its resource allocations?');">Cancel project</button>
+                    }
+                </form>
+            }
+        </article>
+    }
+</section>
+@if (Model.DateHistory is { } history)
+{
+    <section class="panel mt-3" aria-labelledby="date-history-title">
+        <header class="panel-heading"><h2 id="date-history-title">Project date history</h2></header>
+        @if (history.Count == 0) { <p class="panel-empty">No schedule changes recorded.</p> }
+        @foreach (var change in history)
+        {
+            <div class="p-3 border-bottom">
+                <strong>@change.PreviousStartDate.ToString("dd MMM yyyy") to @change.PreviousEndDate.ToString("dd MMM yyyy")</strong>
+                <span aria-hidden="true"> → </span>
+                <strong>@change.StartDate.ToString("dd MMM yyyy") to @change.EndDate.ToString("dd MMM yyyy")</strong>
+                <small class="d-block">@JamaicaTime.FromUtc(change.ChangedAt).ToString("dd MMM yyyy h:mm tt")</small>
+                <p class="mb-0">@change.Reason</p>
+            </div>
+        }
+    </section>
+}

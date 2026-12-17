@@ -1,0 +1,126 @@
+@model ProjectUpdate
+@{
+    var creating = Model.Id == 0;
+    var projectName = ViewData["ProjectName"] as string;
+    var risks = (IReadOnlyList<ProjectRisk>)ViewData["ActiveRisks"]!;
+    var issues = (IReadOnlyList<ProjectIssue>)ViewData["ActiveIssues"]!;
+    var today = JamaicaTime.FromUtc(DateTime.UtcNow).Date;
+    ViewData["Title"] = creating ? "Add Weekly Update" : "Edit Weekly Update";
+}
+<div class="project-page scroll-editor-page">
+<nav class="project-breadcrumb" aria-label="Breadcrumb">
+    <a asp-controller="Projects" asp-action="Index">Projects</a><span aria-hidden="true">/</span>
+    <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId">@projectName</a><span aria-hidden="true">/</span>
+    <span aria-current="page">@ViewData["Title"]</span>
+</nav>
+<header class="project-create-heading">
+    <span class="project-create-icon" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+    <div><h1>@ViewData["Title"]</h1><p>Record progress, risks, and next steps for this project.</p></div>
+</header>
+<div class="portfolio-scroll portfolio-scroll-edge" role="region" aria-label="Weekly update form" tabindex="0">
+<form method="post" asp-action="@(creating ? "Create" : "Edit")" asp-route-id="@(creating ? (int?)null : Model.Id)" asp-route-projectId="@Model.ProjectId" class="record-editor" data-validate>
+    <input asp-for="Version" type="hidden" />
+    <div asp-validation-summary="ModelOnly" class="text-danger" tabindex="-1" role="alert"></div>
+    <div class="record-edit-grid">
+        <div class="record-edit-main">
+<fieldset class="record-edit-card">
+    <legend><span class="project-section-number" aria-hidden="true">01</span>Weekly update</legend>
+    <div class="record-edit-fields"><div class="edit-field">
+    <label asp-for="UpdatedOn" class="form-label"></label>
+    <div class="project-date-input" data-project-date data-current-calendar>
+        <input asp-for="UpdatedOn" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY"
+               autocomplete="off" class="form-control" aria-describedby="UpdatedOn-error" required />
+        <span class="project-date-picker" hidden><i class="bi bi-calendar3" aria-hidden="true"></i>
+            <input type="date" aria-label="Choose weekly update date from calendar" />
+        </span>
+    </div>
+    <span asp-validation-for="UpdatedOn" id="UpdatedOn-error" class="text-danger"></span>
+</div><div class="edit-field">
+    <label asp-for="Highlights" class="form-label"></label>
+    <textarea asp-for="Highlights" class="form-control" rows="3" aria-describedby="Highlights-error"></textarea>
+    <span asp-validation-for="Highlights" id="Highlights-error" class="text-danger"></span>
+</div></div>
+</fieldset><fieldset class="record-edit-card">
+    <legend><span class="project-section-number" aria-hidden="true">02</span>Risks, issues and next steps</legend>
+    <div class="record-edit-fields"><div class="edit-field">
+    <label asp-for="Risks" class="form-label">@Html.DisplayNameFor(model => model.Risks) <span class="field-note">(optional)</span></label>
+    <textarea asp-for="Risks" class="form-control" rows="3" aria-describedby="Risks-error"></textarea>
+    <span asp-validation-for="Risks" id="Risks-error" class="text-danger"></span>
+</div><div class="edit-field">
+    <label asp-for="Issues" class="form-label">@Html.DisplayNameFor(model => model.Issues) <span class="field-note">(optional)</span></label>
+    <textarea asp-for="Issues" class="form-control" rows="3" aria-describedby="Issues-error"></textarea>
+    <span asp-validation-for="Issues" id="Issues-error" class="text-danger"></span>
+</div><div class="edit-field">
+    <label asp-for="NextSteps" class="form-label">@Html.DisplayNameFor(model => model.NextSteps) <span class="field-note">(optional)</span></label>
+    <textarea asp-for="NextSteps" class="form-control" rows="3" aria-describedby="NextSteps-error"></textarea>
+    <span asp-validation-for="NextSteps" id="NextSteps-error" class="text-danger"></span>
+</div></div>
+</fieldset>
+        </div>
+<aside class="record-edit-aside">
+    <section class="panel record-overview" aria-labelledby="register-review-heading">
+        <header class="panel-heading"><h2 id="register-review-heading">Review Risks and Issues</h2></header>
+        <div class="p-3">
+            <h3 class="h6">Active risks (@risks.Count)</h3>
+            @if (risks.Count == 0)
+            {
+                <p>No active risks for this project.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var risk in risks)
+                    {
+                        <li>@risk.Title · @risk.Priority · @risk.StatusLabel · Review @risk.DueDate.ToString("dd MMM yyyy")</li>
+                    }
+                </ul>
+            }
+            <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@Model.ProjectId" target="_blank" rel="noopener">Open Risk Register (new tab)</a>
+            <h3 class="h6 mt-3">Open issues (@issues.Count)</h3>
+            @if (issues.Count == 0)
+            {
+                <p>No open issues for this project.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var issue in issues)
+                    {
+                        <li>@issue.Title · @issue.Severity · @issue.StatusLabel · Due @issue.DueDate.ToString("dd MMM yyyy")@(issue.IsOverdue(today) ? " (Overdue)" : "")</li>
+                    }
+                </ul>
+            }
+            <a asp-controller="Portfolio" asp-action="Issues" asp-route-projectId="@Model.ProjectId" target="_blank" rel="noopener">Open Issue Register (new tab)</a>
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="registersReviewed" name="registersReviewed" value="true"
+                       checked="@(ViewData["RegistersReviewed"] is true)" required aria-describedby="registers-reviewed-error" />
+                <label class="form-check-label" for="registersReviewed">I reviewed this project's risks and issues.</label>
+            </div>
+            @Html.ValidationMessage("registersReviewed", null, new { id = "registers-reviewed-error", @class = "text-danger" })
+        </div>
+    </section>
+    @if (ViewData["SavedUpdate"] is ProjectUpdate saved)
+    {
+        <section class="panel record-overview" aria-labelledby="update-overview">
+            <header class="panel-heading"><h2 id="update-overview"><i class="bi bi-clipboard" aria-hidden="true"></i>Saved update</h2></header>
+            <dl>
+                <dt>Project</dt><dd>@projectName</dd>
+                <dt>Update date</dt><dd>@saved.UpdatedOn.ToString("dd MMM yyyy")</dd>
+                <dt>Highlights</dt><dd class="record-overview-notes">@saved.Highlights</dd>
+            </dl>
+        </section>
+    }
+    <aside class="project-create-tip"><i class="bi bi-info-circle" aria-hidden="true"></i><div><strong>Make next steps clear</strong><p>Record what changed and what the team should do next.</p></div></aside>
+</aside>
+    </div>
+    <div class="editor-actions record-edit-actions">
+        <span class="project-create-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Changes are applied when you save.</span>
+        <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="updates" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary">@(creating ? "Add weekly update" : "Save weekly update")</button>
+    </div>
+</form>
+</div>
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

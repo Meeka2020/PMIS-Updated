@@ -1,0 +1,114 @@
+@model ProjectIndexViewModel
+@{
+    ViewData["Title"] = "Projects";
+    var upcomingMilestones = ViewData["UpcomingProjectMilestones"] as IReadOnlyList<PortfolioMilestone>;
+    var filtered = Model.Search.Length > 0 || !string.IsNullOrWhiteSpace(Model.Status) || !string.IsNullOrWhiteSpace(Model.Division);
+    var listContext = new Dictionary<string, string>();
+    if (Model.Status is { Length: > 0 }) listContext["listStatus"] = Model.Status;
+    if (Model.Division is { Length: > 0 }) listContext["listDivision"] = Model.Division;
+    if (Model.Search.Length > 0) listContext["listSearch"] = Model.Search;
+    if (Model.Page > 1) listContext["listPage"] = Model.Page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    var first = Model.Total == 0 ? 0 : (Model.Page - 1) * Model.PageSize + 1;
+    var last = first + Model.Projects.Count - 1;
+    Dictionary<string, string> PageRoute(int pageNumber)
+    {
+        var values = new Dictionary<string, string> { ["page"] = pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        if (Model.Status is { Length: > 0 }) values["status"] = Model.Status;
+        if (Model.Division is { Length: > 0 }) values["division"] = Model.Division;
+        if (Model.Search.Length > 0) values["search"] = Model.Search;
+        return values;
+    }
+}
+<header class="page-heading">
+    <div><h1>Projects</h1><p>@(User.IsInRole(Role.Staff) && !Role.DepartmentManagers.Split(',').Any(User.IsInRole) ? "View your project assignments and schedules." : "View and manage projects across your formations.")</p></div>
+    <div class="heading-actions">
+        @if (User.IsInRole(Role.PmoOfficer))
+        {
+            <a asp-action="PhaseReviews" class="btn btn-outline-primary">Phase reviews</a>
+        }
+        @if (Role.DepartmentManagers.Split(',').Any(User.IsInRole))
+        {
+            <a asp-action="Create" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New project</a>
+        }
+    </div>
+</header>
+<div class="panel project-directory @(upcomingMilestones is null ? "directory-fill" : null)">
+    <nav class="section-tabs" aria-label="Project status">
+        <a asp-action="Index" asp-route-search="@Model.Search" asp-route-division="@Model.Division" aria-current="@(string.IsNullOrEmpty(Model.Status) ? "page" : null)">All projects <span>@Model.StatusCounts.Values.Sum()</span></a>
+        @foreach (var status in Project.Statuses.Concat(Model.StatusCounts.ContainsKey(Project.CancelledStatus) ? new[] { Project.CancelledStatus } : Array.Empty<string>()))
+        {
+            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-division="@Model.Division" asp-route-status="@status" aria-current="@(Model.Status == status ? "page" : null)">@PortfolioDisplay.Health(status) <span>@Model.StatusCounts.GetValueOrDefault(status)</span></a>
+        }
+    </nav>
+    <form method="get" asp-action="Index" class="directory-filters" aria-label="Filter projects">
+        <input type="hidden" name="status" value="@Model.Status" />
+        <div><label for="search" class="form-label">Search projects</label><input type="search" id="search" name="search" value="@Model.Search" placeholder="Project name or code" class="form-control" /></div>
+        <div><label for="division" class="form-label">Formation</label><select class="form-select" name="division" id="division" data-formation-search>
+            <option value="">All formations</option>
+            @foreach (var division in Model.Divisions) { <option selected="@(division == Model.Division)">@division</option> }
+        </select></div>
+        <div class="filter-actions"><button class="btn btn-outline-primary" type="submit"><i class="bi bi-funnel" aria-hidden="true"></i>Apply filters</button>
+        @if (filtered) { <a asp-action="Index" class="btn btn-outline-secondary">Clear filters</a> }</div>
+    </form>
+    @if (upcomingMilestones is not null)
+    {
+        <partial name="_UpcomingMilestones" model="upcomingMilestones" />
+    }
+    @if (Model.Projects.Count == 0)
+    {
+        <section class="panel-empty">
+            <h2 class="h5">@(upcomingMilestones is not null ? "No upcoming projects" : filtered ? "No matching projects" : "No projects yet")</h2>
+            <p class="text-muted mb-0">@(upcomingMilestones is not null ? "This project status applies to projects that are waiting to start." : filtered ? "Clear the filters or try a different project name or code." : "Projects will appear here when you have access to them.")</p>
+        </section>
+    }
+    else
+    {
+        <div class="table-responsive directory-table table-scroll project-results-scroll" role="region" aria-label="Project results" tabindex="0">
+            <table class="table project-table mb-0" role="table">
+                <thead role="rowgroup"><tr role="row"><th scope="col">Project</th><th scope="col">Health status</th><th scope="col">Progress</th><th scope="col">Risks / On hold</th><th scope="col">Dates</th><th scope="col">Actions</th></tr></thead>
+                <tbody role="rowgroup">
+                @foreach (var item in Model.Projects)
+                {
+                    var project = item.Project;
+                    var healthStatus = item.ScheduleStatus ?? project.ProjectStatus;
+                    <tr role="row" data-status="@healthStatus">
+                        <td role="cell"><div class="directory-identity">
+                            <span class="entity-icon" data-status="@healthStatus"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
+                            <div><small class="record-code">@project.ProjectCode</small><a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@project.ProjectID">@project.ProjectName</a><small class="record-code">@project.Division</small>
+                            @if (!string.IsNullOrWhiteSpace(project.Description)) { <p class="project-description">@project.Description</p> }</div>
+                        </div></td>
+                        <td role="cell"><span class="mobile-label" aria-hidden="true">Health status</span><span class="status-badge" data-status="@healthStatus">@PortfolioDisplay.Health(healthStatus)</span></td>
+                        <td role="cell" class="progress-cell"><span class="mobile-label" aria-hidden="true">Progress</span>
+                            <strong>@item.TaskProgress.ToString("0.##")%</strong>
+                            <progress aria-label="@project.ProjectName progress" max="100" value="@item.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress>
+                            <small class="record-code">@(item.TaskCount == 0 ? "No tasks yet" : $"{item.CompletedTasks} of {item.TaskCount} tasks done")</small>
+                        </td>
+                        <td role="cell"><span class="mobile-label" aria-hidden="true">Risks / On hold</span>
+                            <strong>@item.OnHoldTasks @(item.OnHoldTasks == 1 ? "task" : "tasks") on hold</strong>
+                            @if (!string.IsNullOrWhiteSpace(item.Risks))
+                            { <a class="record-code" asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@project.ProjectID" asp-route-view="updates">View latest risk notes</a> }
+                        </td>
+                        <td role="cell" class="date"><span class="mobile-label" aria-hidden="true">Dates</span><time>@project.StartDate.ToString("dd MMM yyyy")</time><time>@project.EndDate.ToString("dd MMM yyyy")</time></td>
+                        <td role="cell"><a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@project.ProjectID" class="btn btn-primary" aria-label="Open @project.ProjectName">Open <i class="bi bi-arrow-right" aria-hidden="true"></i></a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <footer class="table-footer task-directory-footer">
+            <span>Showing @first to @last of @Model.Total @(Model.Total == 1 ? "project" : "projects")</span>
+            @if (Model.PageCount > 1)
+            {
+                <nav class="task-pagination" aria-label="Project pages">
+                    @if (Model.Page > 1) { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(Model.Page - 1)" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a> }
+                    @for (var pageNumber = Math.Max(1, Model.Page - 2); pageNumber <= Math.Min(Model.PageCount, Model.Page + 2); pageNumber++)
+                    {
+                        if (pageNumber == Model.Page) { <span class="btn btn-primary" aria-current="page">@pageNumber</span> }
+                        else { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(pageNumber)" aria-label="Page @pageNumber">@pageNumber</a> }
+                    }
+                    @if (Model.Page < Model.PageCount) { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(Model.Page + 1)" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a> }
+                </nav>
+            }
+        </footer>
+    }
+</div>

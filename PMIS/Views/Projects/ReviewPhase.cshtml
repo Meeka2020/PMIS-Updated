@@ -1,0 +1,109 @@
+@model Project
+@{
+    ViewData["Title"] = "Phase Evidence and Review";
+    var phase = (LifecyclePhase)ViewData["Phase"]!;
+    var attempts = (IReadOnlyList<PhaseReview>)ViewData["Attempts"]!;
+    var names = (Dictionary<int, string?>)ViewData["ReviewerNames"]!;
+    var documents = (ILookup<int, PhaseEvidenceDocumentLink>)ViewData["Documents"]!;
+    var evidenceDetails = (Dictionary<int, PhaseEvidenceSnapshot>)ViewData["EvidenceDetails"]!;
+    var generated = (Dictionary<int, GeneratedPhaseEvidence>)ViewData["GeneratedEvidence"]!;
+    var labels = Html.GetEnumSelectList<LifecyclePhase>().ToDictionary(item => int.Parse(item.Value), item => item.Text);
+    var latest = attempts.FirstOrDefault();
+    var followingPhase = phase switch
+    {
+        LifecyclePhase.Execution or LifecyclePhase.MonitoringAndControl => LifecyclePhase.Closure,
+        LifecyclePhase.BenefitsRealization => (LifecyclePhase?)null,
+        _ => (LifecyclePhase)((int)phase + 1)
+    };
+}
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        @if (User.IsInRole(Role.PmoOfficer))
+        {
+            <a asp-action="PhaseReviews">Back to Phase reviews</a>
+        }
+        else
+        {
+            <a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="lifecycle" asp-route-phase="@phase">Back to Lifecycle</a>
+        }
+    </nav>
+    <header class="page-heading">
+        <div><h1>@ViewData["Title"]</h1><p>@Model.ProjectCode · @Model.ProjectName · @labels[(int)phase]</p></div>
+        <span class="status-badge">@(latest?.Status switch { PhaseReview.Rejected => "Backlog pending rework", null => "Awaiting submission", _ => latest.Status })</span>
+    </header>
+    @if (ViewData["EvidencePreview"] is GeneratedPhaseEvidence preview)
+    {
+        var blocked = ViewData["EvidenceBlockReason"] as string;
+        <section class="panel p-3 mb-3">
+            <partial name="_GeneratedPhaseEvidence" model="preview" />
+            @if (blocked is not null || !preview.MilestoneGateMet)
+            {
+                <p class="mt-3 mb-0">@(blocked ?? "Complete the phase milestones and their linked tasks before submitting evidence.")</p>
+            }
+            else
+            {
+                var formData = new ViewDataDictionary(ViewData) { ["ProjectId"] = Model.ProjectID, ["Resubmission"] = latest is not null };
+                <partial name="_PhaseEvidenceForm" model='(PhaseEvidenceForm)ViewData["EvidenceForm"]!' view-data="formData" />
+            }
+        </section>
+    }
+    @if (latest?.Status == PhaseReview.Approved && followingPhase is { } next && !User.IsInRole(Role.PmoOfficer))
+    {
+        <p><a asp-action="Details" asp-route-id="@Model.ProjectID" asp-route-view="lifecycle" asp-route-phase="@next">Continue to @labels[(int)next]</a></p>
+    }
+    @foreach (var attempt in attempts)
+    {
+        <section class="panel p-3 mb-3">
+            <h2 class="h5">@attempt.Status</h2>
+            <p>Submitted by @(names.GetValueOrDefault(attempt.SubmittedBy) ?? $"Account {attempt.SubmittedBy}") on @attempt.SubmittedAt.ToString("dd/MM/yyyy HH:mm") UTC</p>
+            @if (generated.TryGetValue(attempt.Id, out var generatedSnapshot))
+            {
+                <partial name="_GeneratedPhaseEvidence" model="generatedSnapshot" />
+                @if (!string.IsNullOrWhiteSpace(attempt.Evidence))
+                {
+                    <h3 class="h6">Manager comments</h3>
+                    <p class="record-overview-notes">@attempt.Evidence</p>
+                }
+            }
+            else
+            {
+                <h3 class="h6">Previous evidence submission</h3>
+                <p class="record-overview-notes">@attempt.Evidence</p>
+                @if (attempt.PictureType is not null)
+                {
+                    <p><a asp-action="PhaseEvidencePicture" asp-route-id="@attempt.Id">Open picture reference</a></p>
+                }
+                <h3 class="h6">Milestones and tasks at submission</h3>
+                <p class="record-overview-notes">@attempt.CompletedWork</p>
+                @if (evidenceDetails.TryGetValue(attempt.Id, out var snapshot))
+                {
+                    <partial name="_PhaseEvidenceDetails" model="(snapshot, documents[attempt.Id])" />
+                }
+                @if (attempt.Id == latest?.Id && ViewData["CurrentReviewEvidence"] is GeneratedPhaseEvidence current)
+                {
+                    <div class="border-top pt-3 mb-3">
+                        <h3 class="h5">Current project evidence</h3>
+                        <p class="field-note">This older submission has no saved Phase Evidence Summary. The figures below come from the current project records and may have changed since submission.</p>
+                        <partial name="_GeneratedPhaseEvidence" model="current" />
+                    </div>
+                }
+            }
+            @if (attempt.DecidedBy is int reviewerId)
+            {
+                <h3 class="h6">Decision reason</h3>
+                <p class="record-overview-notes">@attempt.DecisionNote</p>
+                <p class="field-note">Recorded by @(names.GetValueOrDefault(reviewerId) ?? $"Account {reviewerId}") on @attempt.DecidedAt?.ToString("dd/MM/yyyy HH:mm") UTC</p>
+            }
+            @if (attempt.Id == latest?.Id && ViewData["CanDecide"] is true)
+            {
+                <form asp-action="DecidePhase" asp-route-id="@attempt.Id" method="post">
+                    <input type="hidden" name="version" value="@attempt.Version" />
+                    <label class="form-label" for="decision-note">Decision reason</label>
+                    <textarea id="decision-note" name="note" class="form-control mb-3" rows="3" maxlength="1000" required></textarea>
+                    <button class="btn btn-primary" name="decision" value="@PhaseReview.Approved">Approve phase</button>
+                    <button class="btn btn-outline-danger" name="decision" value="@PhaseReview.Rejected">Reject phase</button>
+                </form>
+            }
+        </section>
+    }
+</div>

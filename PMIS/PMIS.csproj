@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.9">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="ViewModels\" />
+    <Folder Include="Services\" />
+    <EmbeddedResource Include="Data/InitializeResourceSchema.sql" />
+    <EmbeddedResource Include="Data/InitializeAdministrationSchema.sql" />
+    <EmbeddedResource Include="Data/Formations.txt" />
+    <EmbeddedResource Include="Data/InitializeMilestoneSchema.sql" />
+    <EmbeddedResource Include="Data/InitializeIssueSchema.sql" />
+    <EmbeddedResource Include="Data/InitializeRiskSchema.sql" />
+    <EmbeddedResource Include="Data/InitializeProjectDecisionSchema.sql" />
+  </ItemGroup>
+
+</Project>

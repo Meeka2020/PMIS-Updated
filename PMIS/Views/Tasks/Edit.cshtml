@@ -1,0 +1,203 @@
+@model ProjectTask
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    var creating = Model.Id == 0;
+    var fromList = !creating && ViewData["FromTaskList"] is true;
+    var taskProject = (Project)ViewData["TaskProject"]!;
+    var projectName = taskProject.ProjectName;
+    var milestoneProject = ViewData["MilestoneProject"] as Project;
+    var addingMilestone = creating && milestoneProject != null;
+    ViewData["Title"] = addingMilestone ? "Add Milestone" : creating ? "New Task" : "Edit Task";
+    var limitToProject = creating && !addingMilestone;
+    var canManageFields = creating || Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var earliestDate = limitToProject ? taskProject.StartDate.ToString("yyyy-MM-dd") : null;
+    var latestDate = limitToProject ? taskProject.EndDate.ToString("yyyy-MM-dd") : null;
+}
+<div class="project-page">
+<nav class="project-breadcrumb" aria-label="Breadcrumb">
+    @if (fromList)
+    {
+        <a asp-action="Index">Task Management</a><span aria-hidden="true">/</span>
+    }
+    else
+    {
+        <a asp-controller="Projects" asp-action="Index">Projects</a><span aria-hidden="true">/</span>
+        <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId">@projectName</a><span aria-hidden="true">/</span>
+    }
+    @if (addingMilestone)
+    {
+        <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="milestones">Milestones</a><span aria-hidden="true">/</span>
+    }
+    <span aria-current="page">@ViewData["Title"]</span>
+</nav>
+<header class="project-create-heading">
+    <span class="project-create-icon" aria-hidden="true"><i class="bi bi-pencil-square"></i></span>
+    <div><h1>@ViewData["Title"]</h1><p>@(addingMilestone ? "Add a deliverable to the project board and roadmap." : canManageFields ? "Set task details, ownership, and schedule." : "Update task status and notes.")</p></div>
+</header>
+<form method="post" asp-action="@(creating ? "Create" : "Edit")" asp-route-id="@(creating ? (int?)null : Model.Id)" asp-route-projectId="@Model.ProjectId" asp-route-fromMilestones="@(addingMilestone ? "true" : null)" asp-route-fromList="@(fromList ? "true" : null)" class="record-editor" data-validate>
+    <input asp-for="Version" type="hidden" />
+    @if (creating && !addingMilestone)
+    {
+        <input asp-for="BoardPhase" type="hidden" />
+        <span asp-validation-for="BoardPhase" class="text-danger"></span>
+    }
+    <div asp-validation-summary="ModelOnly" class="text-danger" tabindex="-1" role="alert"></div>
+    <div class="record-edit-grid">
+        <div class="record-edit-main">
+<fieldset class="record-edit-card">
+    <legend><span class="project-section-number" aria-hidden="true">01</span>@(addingMilestone ? "Milestone details" : "Task details")</legend>
+    <div class="record-edit-fields"><div class="edit-field">
+    <label asp-for="Subject" class="form-label">@(addingMilestone ? "Milestone name" : "Subject")</label>
+    @if (canManageFields)
+    {
+        <input asp-for="Subject" class="form-control" aria-describedby="Subject-error" />
+        <span asp-validation-for="Subject" id="Subject-error" class="text-danger"></span>
+    }
+    else
+    {
+        <p class="mb-0">@Model.Subject</p>
+    }
+</div>
+@if (ViewData["TaskMilestones"] is SelectList taskMilestones)
+{
+    @if (Model.BoardPhase is { } boardPhase)
+    {
+        var phaseName = taskProject.GetBoardPhaseNames().GetValueOrDefault(boardPhase) ??
+            Html.GetEnumSelectList<LifecyclePhase>().FirstOrDefault(item => item.Value == boardPhase.ToString())?.Text;
+        <div class="edit-field"><span class="form-label">Phase bucket</span><p>@phaseName</p></div>
+    }
+    <div class="edit-field">
+        <label asp-for="MilestoneId" class="form-label"></label>
+        <select asp-for="MilestoneId" asp-items="taskMilestones" class="form-select"><option value="">No milestone</option></select>
+        <span asp-validation-for="MilestoneId" class="text-danger"></span>
+    </div>
+}
+<div class="edit-field">
+    @if (canManageFields)
+    {
+        <label asp-for="AssigneeId" class="form-label"></label>
+        <select asp-for="AssigneeId" asp-items='(IEnumerable<SelectListItem>)ViewData["Assignees"]!' class="form-select" aria-describedby="AssigneeId-error"><option value="">Choose an assignee</option></select>
+        <span asp-validation-for="AssigneeId" id="AssigneeId-error" class="text-danger"></span>
+    }
+    else
+    {
+        <span class="form-label">Primary assignee</span>
+        <p>@ViewData["SavedAssignee"]</p>
+    }
+</div><div class="edit-field">
+    @if (ViewData["CanUpdateTaskStatus"] is true)
+    {
+        <label asp-for="Status" class="form-label"></label>
+        <select asp-for="Status" asp-items='new SelectList(ProjectTask.Statuses)' class="form-select" aria-describedby="Status-error"><option value="">Choose a status</option></select>
+        <span asp-validation-for="Status" id="Status-error" class="text-danger"></span>
+    }
+    else
+    {
+        <span class="form-label">Status</span>
+        <p class="mb-1"><span class="status-badge" data-status="@Model.Status">@Model.Status</span></p>
+        <small class="field-note">The assigned user can update this status.</small>
+    }
+</div></div>
+</fieldset><fieldset class="record-edit-card">
+    <legend><span class="project-section-number" aria-hidden="true">02</span>Schedule and updates</legend>
+    <div class="record-edit-fields">
+    @if (canManageFields)
+    {
+    <div class="field-pair"><div class="edit-field">
+    <label asp-for="StartDate" class="form-label"></label>
+    <div class="project-date-input" data-project-date>
+        <input asp-for="StartDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
+               class="form-control" aria-describedby="task-date-format StartDate-error" required />
+        <span class="project-date-picker" hidden><i class="bi bi-calendar3" aria-hidden="true"></i>
+            <input type="date" min="@earliestDate" max="@latestDate" aria-label="Choose task start date from calendar" />
+        </span>
+    </div>
+    <span asp-validation-for="StartDate" id="StartDate-error" class="text-danger"></span>
+</div><div class="edit-field">
+    <label asp-for="EndDate" class="form-label">@(addingMilestone ? "Due date" : "End date")</label>
+    <div class="project-date-input" data-project-date>
+        <input asp-for="EndDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
+               class="form-control" aria-describedby="task-date-format EndDate-error" required />
+        <span class="project-date-picker" hidden><i class="bi bi-calendar3" aria-hidden="true"></i>
+            <input type="date" min="@earliestDate" max="@latestDate" aria-label="Choose task end date from calendar" />
+        </span>
+    </div>
+    <span asp-validation-for="EndDate" id="EndDate-error" class="text-danger"></span>
+</div></div>
+<p id="task-date-format" class="field-note">Use day/month/year, for example 15/01/2027.@(limitToProject ? " Keep both dates within the project schedule." : "")</p>
+    }
+    else
+    {
+        <div class="field-pair">
+            <div class="edit-field">
+                <span class="form-label">Start date</span>
+                <time datetime="@Model.StartDate.ToString("yyyy-MM-dd")">@Model.StartDate.ToString("dd/MM/yyyy")</time>
+            </div>
+            <div class="edit-field">
+                <span class="form-label">End date</span>
+                <time datetime="@Model.EndDate.ToString("yyyy-MM-dd")">@Model.EndDate.ToString("dd/MM/yyyy")</time>
+            </div>
+        </div>
+    }
+<div class="edit-field">
+    <label asp-for="Notes" class="form-label">@Html.DisplayNameFor(model => model.Notes) <span class="field-note">(optional)</span></label>
+    <textarea asp-for="Notes" class="form-control" rows="3" aria-describedby="Notes-error" placeholder="Add a progress note or update for your team"></textarea>
+    <span asp-validation-for="Notes" id="Notes-error" class="text-danger"></span>
+</div></div>
+</fieldset>
+        </div>
+<aside class="record-edit-aside">
+    @if (creating)
+    {
+        var project = taskProject;
+        <section class="panel record-overview" aria-labelledby="milestone-project">
+            <header class="panel-heading"><h2 id="milestone-project">Project details</h2><span class="status-badge" data-status="@project.ProjectStatus">@PortfolioDisplay.Health(project.ProjectStatus)</span></header>
+            <dl>
+                <dt>Project</dt><dd>@project.ProjectName</dd>
+                <dt>Project code</dt><dd>@project.ProjectCode</dd>
+                <dt>Project start date</dt><dd>@project.StartDate.ToString("dd/MM/yyyy")</dd>
+                <dt>Project end date</dt><dd>@project.EndDate.ToString("dd/MM/yyyy")</dd>
+            </dl>
+        </section>
+    }
+    else if (ViewData["SavedTask"] is ProjectTask saved)
+    {
+        <section class="panel record-overview" aria-labelledby="task-overview">
+            <header class="panel-heading"><h2 id="task-overview"><i class="bi bi-clipboard" aria-hidden="true"></i>Task overview</h2><span class="status-badge" data-status="@saved.Status">@saved.Status</span></header>
+            <dl>
+                <dt>Subject</dt><dd>@saved.Subject</dd>
+                <dt>Project</dt>
+                <dd>
+                    @projectName
+                    <span class="field-note ms-2">
+                        <i class="bi bi-calendar3" aria-hidden="true"></i>
+                        <time datetime="@taskProject.StartDate.ToString("yyyy-MM-dd")">@taskProject.StartDate.ToString("dd MMM yyyy")</time>
+                        to <time datetime="@taskProject.EndDate.ToString("yyyy-MM-dd")">@taskProject.EndDate.ToString("dd MMM yyyy")</time>
+                    </span>
+                </dd>
+                <dt>Assignee</dt><dd>@(ViewData["SavedAssignee"] ?? "Unassigned")</dd>
+                <dt>Task start date</dt><dd>@saved.StartDate.ToString("dd MMM yyyy")</dd>
+                <dt>Task end date</dt><dd>@saved.EndDate.ToString("dd MMM yyyy")</dd>
+            </dl>
+        </section>
+    }
+    <aside class="project-create-tip"><i class="bi bi-info-circle" aria-hidden="true"></i><div><strong>Keep your team informed</strong><p>Add a brief note when the task status or schedule changes.</p></div></aside>
+</aside>
+    </div>
+    <div class="editor-actions record-edit-actions">
+        <span class="project-create-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Changes are applied when you save.</span>
+        @if (fromList)
+        {
+            <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+        }
+        else
+        {
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="@(addingMilestone ? "milestones" : "board")" class="btn btn-outline-secondary">Cancel</a>
+        }
+        <button type="submit" class="btn btn-primary">@(addingMilestone ? "Save Milestone" : "Save Task")</button>
+    </div>
+</form>
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

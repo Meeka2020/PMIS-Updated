@@ -1,0 +1,32 @@
+@model IReadOnlyList<PhaseReview>
+@{
+    ViewData["Title"] = "Phase reviews";
+    var labels = Html.GetEnumSelectList<LifecyclePhase>().ToDictionary(item => int.Parse(item.Value), item => item.Text);
+}
+<a asp-action="Index">Back to Projects</a>
+<header class="page-heading"><div><h1>Phase reviews</h1><p>Submitted phase evidence for your formation.</p></div></header>
+<section class="panel">
+    @if (Model.Count == 0)
+    {
+        <p class="panel-empty">No phase evidence is waiting for your review.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead><tr><th>Project</th><th>Phase</th><th>Submitted (UTC)</th><th>Action</th></tr></thead>
+                <tbody>
+                    @foreach (var review in Model)
+                    {
+                        <tr>
+                            <td>@review.Project.ProjectCode · @review.Project.ProjectName</td>
+                            <td>@labels[(int)review.Phase]</td>
+                            <td>@review.SubmittedAt.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td><a asp-action="ReviewPhase" asp-route-id="@review.ProjectId" asp-route-phase="@review.Phase">Review evidence</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

@@ -1,0 +1,16 @@
+namespace PMIS.Models;
+
+public record DashboardViewModel(
+    IReadOnlyList<PortfolioProject> Projects,
+    int AssignedTasks,
+    int CompletedTasks,
+    int OnHoldTasks,
+    IReadOnlyList<PortfolioMilestone> UpcomingMilestones,
+    int MilestonesDueSoon,
+    int OpenIssueCount,
+    IReadOnlyList<DashboardIssue> OpenIssues,
+    IReadOnlyList<ProjectRisk> RecentRisks,
+    IReadOnlyList<DashboardDecisionAlert> DecisionAlerts);
+
+public record DashboardIssue(int Id, string ProjectName, string Title, IssueSeverity Severity, IssueStatus Status, DateTime DueDate);
+public record DashboardDecisionAlert(int ProjectId, string ProjectName, string Heading, string? Reason, string Action);

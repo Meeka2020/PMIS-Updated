@@ -1,0 +1,26 @@
+@model IReadOnlyList<Project>
+@{
+    var fromMilestones = ViewData["FromMilestones"] is true;
+    ViewData["Title"] = fromMilestones ? "Add Milestone" : "New task";
+}
+<a asp-controller="@(fromMilestones ? "Portfolio" : "Tasks")" asp-action="@(fromMilestones ? "Milestones" : "Index")" class="back-link">@(fromMilestones ? "Back to milestones" : "Back to tasks")</a>
+<header class="page-heading"><div><h1>@ViewData["Title"]</h1><p>Choose a project.</p></div></header>
+@if (Model.Count == 0)
+{
+    <p class="panel panel-empty">There are no accessible projects to add a task to.</p>
+}
+else
+{
+    <form method="get" asp-action="New" class="editor">
+        @if (fromMilestones) { <input type="hidden" name="fromMilestones" value="true" /> }
+        <label for="projectId" class="form-label">Project</label>
+        <select name="projectId" id="projectId" class="form-select" required>
+            <option value="">Choose a project</option>
+            @foreach (var project in Model) { <option value="@project.ProjectID">@project.ProjectName</option> }
+        </select>
+        <div class="editor-actions">
+            <button class="btn btn-primary" type="submit">Continue</button>
+            <a asp-controller="@(fromMilestones ? "Portfolio" : "Tasks")" asp-action="@(fromMilestones ? "Milestones" : "Index")" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+    </form>
+}

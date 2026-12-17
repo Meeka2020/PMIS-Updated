@@ -1,0 +1,188 @@
+@model IssueRegister
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    ViewData["Title"] = "Issues";
+    var today = (DateTime)ViewData["IssueToday"]!;
+    var mine = ViewData["MyIssues"] is true;
+    var history = ViewData["IssuesHistory"] is true;
+    var reporters = ViewData["IssueReporters"] as IReadOnlyDictionary<int, string?>;
+    var originalReporters = ViewData["OriginalIssueReporters"] as IReadOnlyDictionary<int, string?>;
+    var filters = (Dictionary<string, string?>)ViewData["IssueFilters"]!;
+    var canDeleteAcrossVisibleProjects = User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer);
+    var currentAccountId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : (int?)null;
+    var dateField = ViewData["IssueDateField"] as string;
+    var historyFilters = dateField == "due" ? new Dictionary<string, string?>(filters)
+        { ["fromDate"] = null, ["toDate"] = null } : filters;
+    string Reporter(ProjectIssue issue) => issue.ReportedById is int accountId && reporters?.GetValueOrDefault(accountId) is string name
+        ? name : originalReporters?.GetValueOrDefault(issue.Id) ?? "Not recorded";
+    var summary = new[]
+    {
+        (Key: "open", Label: "Open issues", Count: Model.Open),
+        (Key: "critical", Label: "Critical open issues", Count: Model.Critical),
+        (Key: "overdue", Label: "Overdue actions", Count: Model.Overdue),
+        (Key: "resolved", Label: "Resolved or closed", Count: Model.Resolved)
+    };
+    var activeSummary = history ? default : summary.FirstOrDefault(card => card.Key == ViewData["IssueSummary"] as string);
+    var summaryRoute = new Dictionary<string, string?>(filters)
+    {
+        ["mine"] = mine ? "true" : null,
+        ["dateField"] = history ? null : dateField
+    };
+    if (history)
+    {
+        summaryRoute.Remove("fromDate");
+        summaryRoute.Remove("toDate");
+    }
+}
+<header class="page-heading">
+    <div><h1>Issues</h1><p>Track project issues, their status, and when action is due.</p></div>
+    <a asp-action="EditIssue" class="btn btn-primary">Report issue</a>
+</header>
+<div class="row g-3 mb-3">
+    @foreach (var (key, label, count) in summary)
+    {
+        <div class="col-6 col-lg-3">
+            <a asp-action="Issues" asp-all-route-data="summaryRoute" asp-route-summary="@key" asp-fragment="issue-register"
+               class="panel p-3 h-100 d-block issue-summary-link" aria-current="@(key == activeSummary.Key ? "true" : null)">
+                <div>@label</div><strong class="fs-4">@count</strong>
+            </a>
+        </div>
+    }
+</div>
+<div class="portfolio-scroll portfolio-scroll-edge" role="region" aria-label="Issue register and weekly updates" tabindex="0">
+<section class="panel mb-3" id="issue-register">
+    <header class="panel-heading">
+        <h2>@(activeSummary.Label ?? (history ? "Issues history" : mine ? "My reported issues" : "Issue register"))</h2>
+        @if (activeSummary.Key is not null)
+        {
+            <a asp-action="Issues" asp-all-route-data="summaryRoute" asp-fragment="issue-register">Clear summary filter</a>
+        }
+    </header>
+    <nav class="section-tabs" aria-label="Issue views">
+        <a asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(filters))" asp-route-dateField="@dateField" aria-current="@(!mine && !history ? "page" : null)">All visible issues</a>
+        <a asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(historyFilters))" asp-route-history="true" aria-current="@(history ? "page" : null)">Issues history</a>
+        <a asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(filters))" asp-route-dateField="@dateField" asp-route-mine="true" aria-current="@(mine ? "page" : null)">My reported issues</a>
+    </nav>
+    <form method="get" class="row g-2 mx-0 p-3 align-items-end">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        @if (mine) { <input type="hidden" name="mine" value="true" /> }
+        @if (history) { <input type="hidden" name="history" value="true" /> }
+        @if (activeSummary.Key is not null) { <input type="hidden" name="summary" value="@activeSummary.Key" /> }
+        <div class="col-sm"><label for="projectId" class="form-label">Project</label><select id="projectId" name="projectId" asp-items='(SelectList)ViewData["Projects"]!' class="form-select"><option value="">All projects</option></select></div>
+        <div class="col-sm"><label for="formation" class="form-label">Formation</label><select id="formation" name="formation" asp-items='(SelectList)ViewData["Formations"]!' class="form-select" data-formation-search><option value="">All formations</option></select></div>
+        @if (!history)
+        {
+        <div class="col-sm">
+            <label for="severity" class="form-label">Severity</label>
+            <select id="severity" name="severity" class="form-select"><option value="">All severities</option>
+                @foreach (var value in Enum.GetValues<IssueSeverity>()) { <option value="@value" selected="@(ViewData["Severity"] as string == value.ToString())">@value</option> }
+            </select>
+        </div>
+        <div class="col-sm">
+            <label for="status" class="form-label">Status</label>
+            <select id="status" name="status" class="form-select"><option value="">All statuses</option>
+                @foreach (var value in Enum.GetValues<IssueStatus>()) { <option value="@value" selected="@(ViewData["Status"] as string == value.ToString())">@(value == IssueStatus.InProgress ? "In progress" : value.ToString())</option> }
+            </select>
+        </div>
+        <div class="col-sm">
+            <label for="dateField" class="form-label">Date type</label>
+            <select id="dateField" name="dateField" class="form-select">
+                <option value="reported" selected="@(dateField != "due")">Reported date</option>
+                <option value="due" selected="@(dateField == "due")">Due date</option>
+            </select>
+        </div>
+        }
+        <div class="col-sm"><label for="fromDate" class="form-label">@(history ? "Update from" : "From date")</label><input type="date" id="fromDate" name="fromDate" value="@ViewData["FromDate"]" class="form-control" /></div>
+        <div class="col-sm"><label for="toDate" class="form-label">@(history ? "Update to" : "To date")</label><input type="date" id="toDate" name="toDate" value="@ViewData["ToDate"]" class="form-control" /></div>
+        <div class="col-sm-auto"><button class="btn btn-outline-primary">Apply filters</button> <a asp-action="Issues" asp-route-mine="@(mine ? "true" : null)" asp-route-history="@(history ? "true" : null)" class="btn btn-outline-secondary">Clear</a></div>
+    </form>
+    @if (history)
+    {
+        @if (Model.WeeklyNotes.Count == 0)
+        {
+            <p class="panel-empty">No weekly issue notes match these filters.</p>
+        }
+        else
+        {
+            var first = (Model.HistoryPage - 1) * IssueRegister.HistoryPageSize + 1;
+            <partial name="_WeeklyIssueNotes" model="(Model.WeeklyNotes.AsEnumerable(), reporters)" />
+            <footer class="table-footer task-directory-footer">
+                <span>Showing @first to @(first + Model.WeeklyNotes.Count - 1) of @Model.HistoryTotal @(Model.HistoryTotal == 1 ? "issue note" : "issue notes")</span>
+                @if (Model.HistoryPageCount > 1)
+                {
+                    <nav class="task-pagination" aria-label="Issues history pages">
+                        @if (Model.HistoryPage > 1)
+                        {
+                            <a class="btn btn-outline-secondary" asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(historyFilters))"
+                               asp-route-history="true" asp-route-page="@(Model.HistoryPage - 1)">Previous</a>
+                        }
+                        <span aria-current="page">Page @Model.HistoryPage of @Model.HistoryPageCount</span>
+                        @if (Model.HistoryPage < Model.HistoryPageCount)
+                        {
+                            <a class="btn btn-outline-secondary" asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(historyFilters))"
+                               asp-route-history="true" asp-route-page="@(Model.HistoryPage + 1)">Next</a>
+                        }
+                    </nav>
+                }
+            </footer>
+        }
+    }
+    else if (Model.Rows.Count == 0)
+    {
+        <p class="panel-empty">No issues match these filters.</p>
+    }
+    else
+    {
+        <div id="issue-results" class="table-responsive panel-table table-scroll issue-results-scroll" role="region" aria-label="Issue results" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th>Issue</th><th>Project / Formation</th>@if (reporters is not null) { <th>Reported by</th> }@if (mine || reporters is not null) { <th>Reported</th> }<th>Severity</th><th>Due</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                    @foreach (var issue in Model.Rows)
+                    {
+                        <tr id="issue-@issue.Id">
+                            <td><a asp-action="EditIssue" asp-route-id="@issue.Id">@issue.Title</a></td>
+                            <td><a asp-controller="Projects" asp-action="Details" asp-route-id="@issue.ProjectId">@issue.Project.ProjectName</a><br />@issue.Project.Division</td>
+                            @if (reporters is not null) { <td>@Reporter(issue)</td> }
+                            @if (mine || reporters is not null)
+                            {
+                                <td class="date"><time datetime="@issue.ReportedAt.ToString("yyyy-MM-dd")">@issue.ReportedAt.ToString("dd MMM yyyy")</time></td>
+                            }
+                            <td><span class="badge text-nowrap @(issue.Severity == IssueSeverity.Critical ? "text-bg-danger" : "text-bg-light")">@issue.Severity</span></td>
+                            <td class="date">@issue.DueDate.ToString("dd MMM yyyy")</td>
+                            <td>@issue.StatusLabel @if (issue.IsOverdue(today)) { <span class="badge text-bg-danger">Overdue</span> }</td>
+                            <td>
+                                <div class="heading-actions">
+                                    <a asp-action="EditIssue" asp-route-id="@issue.Id">Open issue</a>
+                                    @if (canDeleteAcrossVisibleProjects || User.IsInRole(Role.Manager) && issue.Project.ManagerID == currentAccountId)
+                                    {
+                                        <form asp-action="DeleteIssue" asp-route-id="@issue.Id" asp-route-projectId="@filters["projectId"]"
+                                              asp-route-mine="@(mine ? "true" : null)" method="post"
+                                              onsubmit="return confirm('Delete this issue from the register?');">
+                                            <input type="hidden" name="version" value="@issue.Version" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete @issue.Title">Delete</button>
+                                        </form>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_ListPagination" model='(ListPagination)ViewData["IssuePagination"]!' />
+    }
+</section>
+@if (!history && Model.WeeklyNotes.Count > 0)
+{
+    <section class="panel">
+        <header class="panel-heading">
+            <h2>Issues from weekly updates</h2>
+            @if (Model.WeeklyNotes.Count > IssueRegister.PreviewSize)
+            {
+                <a asp-action="Issues" asp-all-route-data="@(new Dictionary<string, string?>(historyFilters))" asp-route-history="true">View more issues</a>
+            }
+        </header>
+        <partial name="_WeeklyIssueNotes" model="(Model.WeeklyNotes.Take(IssueRegister.PreviewSize), reporters)" />
+    </section>
+}
+</div>

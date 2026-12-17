@@ -1,0 +1,16 @@
+@model Project
+@{ ViewData["Title"] = "Create Project"; }
+<div class="project-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-controller="Dashboard" asp-action="Index" aria-label="Dashboard"><i class="bi bi-house-door" aria-hidden="true"></i></a>
+        <span aria-hidden="true">/</span><a asp-action="Index">Projects</a><span aria-hidden="true">/</span><span aria-current="page">Create project</span>
+    </nav>
+    <header class="project-create-heading">
+        <span class="project-create-icon" aria-hidden="true"><i class="bi bi-folder-plus"></i></span>
+        <div><h1>Create Project</h1><p>Create project → Draft charter → Submit to sponsor → Review decision</p></div>
+    </header>
+    <partial name="_Form" model="Model" />
+</div>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

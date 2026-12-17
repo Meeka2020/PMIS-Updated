@@ -1,0 +1,120 @@
+@model TaskDirectory
+@using System.Globalization
+@{
+    ViewData["Title"] = "Task Management";
+    var canDelete = Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var due = Model.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var first = Model.Total == 0 ? 0 : (Model.Page - 1) * Model.PageSize + 1;
+    var last = first + Model.Tasks.Count - 1;
+    Dictionary<string, string> PageRoute(int page)
+    {
+        var values = new Dictionary<string, string> { ["page"] = page.ToString(CultureInfo.InvariantCulture) };
+        if (!string.IsNullOrEmpty(Model.Search)) values["search"] = Model.Search;
+        if (Model.ProjectId.HasValue) values["projectId"] = Model.ProjectId.Value.ToString(CultureInfo.InvariantCulture);
+        if (!string.IsNullOrEmpty(Model.Status)) values["status"] = Model.Status;
+        if (Model.AssigneeId.HasValue) values["assigneeId"] = Model.AssigneeId.Value.ToString(CultureInfo.InvariantCulture);
+        if (due != null) values["due"] = due;
+        return values;
+    }
+}
+<header class="page-heading">
+    <div><h1>Task Management</h1><p>Create, assign and track project tasks.</p></div>
+</header>
+<div class="task-directory-toolbar">
+    <form method="get" asp-action="Index" class="task-directory-filters" aria-label="Filter tasks">
+        <div class="task-filter-search"><label class="visually-hidden" for="taskSearch">Search tasks</label>
+            <i class="bi bi-search" aria-hidden="true"></i><input id="taskSearch" type="search" class="form-control" name="search" value="@Model.Search" placeholder="Search tasks..." />
+        </div>
+        <label class="visually-hidden" for="taskProject">Project</label>
+        <select id="taskProject" name="projectId" class="form-select"><option value="">All projects</option>
+            @foreach (var project in Model.Projects)
+            { <option value="@project.ProjectID" selected="@(project.ProjectID == Model.ProjectId)">@project.ProjectName</option> }
+        </select>
+        <label class="visually-hidden" for="taskStatus">Status</label>
+        <select id="taskStatus" name="status" class="form-select"><option value="">All statuses</option>
+            @foreach (var status in ProjectTask.Statuses)
+            { <option selected="@(status == Model.Status)">@status</option> }
+        </select>
+        <label class="visually-hidden" for="taskAssignee">Assignee</label>
+        <select id="taskAssignee" name="assigneeId" class="form-select"><option value="">All assignees</option>
+            @foreach (var assignee in Model.Assignees)
+            { <option value="@assignee.Key" selected="@(assignee.Key == Model.AssigneeId)">@(assignee.Value ?? "Unassigned")</option> }
+        </select>
+        <label class="visually-hidden" for="taskDue">Due date</label>
+        <input id="taskDue" name="due" type="date" class="form-control task-filter-date" value="@due" />
+        <div class="task-filter-actions">
+            <button type="submit" class="btn btn-outline-primary">Apply filters</button>
+            <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-x-circle" aria-hidden="true"></i>Clear</a>
+        </div>
+    </form>
+    @if (Model.Projects.Count > 0)
+    {
+        <a asp-action="New" asp-route-projectId="@Model.ProjectId" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New task</a>
+    }
+</div>
+<section class="panel task-directory directory-fill" aria-label="Task results">
+@if (Model.Total == 0)
+{
+    <p class="panel-empty">No tasks match these filters.</p>
+}
+else
+{
+    <div class="table-responsive panel-table table-scroll portfolio-scroll-edge" role="region" aria-label="Project tasks" tabindex="0">
+        <table class="table table-hover mb-0 task-directory-table">
+            <thead><tr><th scope="col">#</th><th scope="col">Task name</th><th scope="col">Project</th><th scope="col">Assigned to</th><th scope="col">Due date</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+            @for (var index = 0; index < Model.Tasks.Count; index++)
+            {
+                var task = Model.Tasks[index];
+                <tr>
+                    <td class="metric-number">@(first + index)</td>
+                    <th scope="row"><a asp-action="Details" asp-route-id="@task.Id">@task.Subject</a></th>
+                    <td><a asp-controller="Projects" asp-action="Details" asp-route-id="@task.ProjectId">@task.Project?.ProjectName</a></td>
+                    <td>@(task.AssignedUserIds.Any() ? string.Join(", ", task.AssignedUserIds.Select(id => Model.Assignees.GetValueOrDefault(id) ?? "Account")) : "Unassigned")</td>
+                    <td class="date"><time datetime="@task.EndDate.ToString("yyyy-MM-dd")">@task.EndDate.ToString("dd MMM yyyy")</time></td>
+                    <td><span class="status-badge" data-status="@task.Status">@task.Status</span></td>
+                    <td>
+                        <div class="task-row-actions">
+                            @if (User.IsInRole(Role.Manager) && task.Project?.ManagerID.ToString() == accountId &&
+                                 (task.Project?.ProjectStatus is "Active" or "Upcoming" or "Delayed"))
+                            {
+                                <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@task.ProjectId"
+                                   class="btn btn-outline-primary" aria-label="Request resources for @task.Subject" title="Request resources"><i class="bi bi-cart3" aria-hidden="true"></i></a>
+                            }
+                            @if (task.Status != ProjectTask.CancelledStatus && (canDelete || task.AssignedUserIds.Any(id => accountId == id.ToString())))
+                            {
+                                <a asp-action="Edit" asp-route-id="@task.Id" asp-route-fromList="true" class="btn btn-outline-secondary" aria-label="Edit @task.Subject" title="Edit task"><i class="bi bi-pencil-square" aria-hidden="true"></i></a>
+                            }
+                            else
+                            {
+                                <a asp-action="Details" asp-route-id="@task.Id" class="btn btn-outline-secondary">Open task</a>
+                            }
+                            @if (canDelete && task.Project?.ProjectStatus is not ("Completed" or Project.CancelledStatus))
+                            {
+                                <partial name="_TaskActions" model='(task, "list")' />
+                            }
+                        </div>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <footer class="table-footer task-directory-footer">
+        <span>Showing @first to @last of @Model.Total @(Model.Total == 1 ? "task" : "tasks")</span>
+        @if (Model.PageCount > 1)
+        {
+            <nav class="task-pagination" aria-label="Task pages">
+                @if (Model.Page > 1) { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(Model.Page - 1)" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a> }
+                @for (var pageNumber = Math.Max(1, Model.Page - 2); pageNumber <= Math.Min(Model.PageCount, Model.Page + 2); pageNumber++)
+                {
+                    if (pageNumber == Model.Page) { <span class="btn btn-primary" aria-current="page">@pageNumber</span> }
+                    else { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(pageNumber)" aria-label="Page @pageNumber">@pageNumber</a> }
+                }
+                @if (Model.Page < Model.PageCount) { <a class="btn btn-outline-secondary" asp-action="Index" asp-all-route-data="PageRoute(Model.Page + 1)" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a> }
+            </nav>
+        }
+    </footer>
+}
+</section>

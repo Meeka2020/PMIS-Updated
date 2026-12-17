@@ -1,0 +1,26 @@
+@model IReadOnlyList<PortfolioProject>
+@{
+    var title = (string)ViewData["Title"]!;
+    var risks = title == "Risks";
+}
+<header class="page-heading"><div><h1>@title</h1><p>Notes from the latest weekly update on each project.</p></div></header>
+<section class="panel">
+    <header class="panel-heading"><h2><i class="bi @(risks ? "bi-shield-exclamation" : "bi-exclamation-triangle")" aria-hidden="true"></i>@title by project</h2></header>
+    @if (Model.Count == 0) { <p class="panel-empty">No @title.ToLowerInvariant() are recorded in the latest project updates.</p> }
+    else
+    {
+        <div class="table-responsive panel-table" role="region" aria-label="@title by project" tabindex="0">
+            <table class="table mb-0">
+                <thead><tr><th scope="col">Project</th><th scope="col">Notes</th><th scope="col">Date reported</th><th scope="col">Project health</th></tr></thead>
+                <tbody>@foreach (var item in Model)
+                {
+                    <tr>
+                        <td><a asp-controller="Projects" asp-action="Details" asp-route-id="@item.Project.ProjectID" asp-route-view="updates">@item.Project.ProjectName</a></td>
+                        <td>@(risks ? item.Risks : item.Issues)</td><td class="date">@item.UpdatedOn?.ToString("dd MMM yyyy")</td>
+                        <td><span class="status-badge" data-status="@item.Project.ProjectStatus">@PortfolioDisplay.Health(item.Project.ProjectStatus)</span></td>
+                    </tr>
+                }</tbody>
+            </table>
+        </div>
+    }
+</section>

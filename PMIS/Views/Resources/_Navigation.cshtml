@@ -1,0 +1,19 @@
+@{
+    var action = ViewContext.RouteData.Values["action"]?.ToString();
+    var returns = ViewData["Returns"] is true;
+    var receipts = ViewData["Receipts"] is true;
+    var manage = Role.InventoryManagers.Split(',').Any(User.IsInRole);
+}
+<nav class="section-tabs inventory-tabs" aria-label="Resource views">
+    @if (manage)
+    {
+        <a asp-action="Index" aria-current="@(action == "Index" ? "page" : null)">Stock inventory</a>
+        <a asp-action="Movements" asp-route-receipts="true" aria-current="@(action == "Movements" && receipts ? "page" : null)">Procurement receipts</a>
+    }
+    <a asp-action="Requests" aria-current="@(action == "Requests" && !returns ? "page" : null)">Requests &amp; allocations</a>
+    @if (manage)
+    {
+    <a asp-action="Requests" asp-route-returns="true" aria-current="@(action == "Requests" && returns ? "page" : null)">Returns</a>
+    <a asp-action="Movements" aria-current="@(action == "Movements" && !receipts ? "page" : null)">Stock History</a>
+    }
+</nav>

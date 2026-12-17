@@ -1,0 +1,17 @@
+@model (IEnumerable<WeeklyIssueNote> Notes, IReadOnlyDictionary<int, string?>? Reporters)
+<ul class="list-group list-group-flush">
+    @foreach (var note in Model.Notes)
+    {
+        <li class="list-group-item">
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@note.ProjectId" asp-route-view="updates"
+               asp-fragment="@($"update-{note.UpdateId}")">@note.ProjectName</a>
+            <small class="ms-2">@note.UpdatedOn.ToString("dd MMM yyyy")</small>
+            @if (Model.Reporters is not null)
+            {
+                var reporter = note.SubmittedById is int accountId ? Model.Reporters.GetValueOrDefault(accountId) : null;
+                <small class="ms-2">Update by @(reporter ?? "Not recorded")</small>
+            }
+            <p class="mb-0">@note.Issues</p>
+        </li>
+    }
+</ul>

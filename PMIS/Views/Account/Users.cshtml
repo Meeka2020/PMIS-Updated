@@ -1,0 +1,251 @@
+@model AdministrationViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Administration";
+    var now = Model.CheckedAt;
+    var canResetPasswords = Role.AccountAdministrators.Split(',').Any(User.IsInRole);
+    var assignableRoles = PMIS.Controllers.AccountController.AssignableRoles(User).ToHashSet();
+    var signedInAccountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var rankNames = Html.GetEnumSelectList<JcfRank>().ToDictionary(item => item.Value!, item => item.Text);
+    var cards = new (string Label, string Icon, int Total, string Description)[]
+    {
+        ("Total users", "people", Model.TotalUsers, "All workspace accounts"),
+        ("Active users", "person-check", Model.ActiveUsers, "Setup complete and unlocked"),
+        ("Setup pending", "person-add", Model.PendingUsers, "Temporary password still in use"),
+        ("Locked users", "lock", Model.LockedUsers, "Temporarily locked out"),
+        ("Deactivated users", "person-x", Model.DeactivatedUsers, "Sign-in disabled")
+    };
+    var signIns = new (AccountActivityKind Kind, string Label)[]
+    {
+        (AccountActivityKind.SignIn, "Successful"),
+        (AccountActivityKind.SignInFailed, "Failed"),
+        (AccountActivityKind.SignInLocked, "Blocked by lockout")
+    };
+}
+<header class="page-heading">
+    <div><h1>Administration</h1><p>Manage users and review account activity across the PMIS workspace.</p></div>
+    <div class="heading-actions">
+        @if (canResetPasswords) { <a asp-action="Settings" class="btn btn-outline-primary">Permissions and settings</a> }
+        <a asp-action="CreateUser" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New user</a>
+    </div>
+</header>
+
+<div class="record-summary admin-summary" aria-label="Account totals">
+    @foreach (var card in cards)
+    {
+        <div class="panel summary-tile">
+            <i class="bi bi-@card.Icon" aria-hidden="true"></i>
+            <span>@card.Label<strong>@card.Total.ToString("N0")</strong><small>@card.Description</small></span>
+        </div>
+    }
+</div>
+
+<div class="admin-scroll" role="region" aria-label="Administration details" tabindex="0">
+<div class="admin-main-grid">
+    <div class="admin-directory-stack">
+    <section class="panel" aria-labelledby="user-directory">
+        <header class="panel-heading"><h2 id="user-directory"><i class="bi bi-people" aria-hidden="true"></i>User directory</h2></header>
+        <form asp-action="Users" method="get" class="directory-filters" aria-label="Filter users">
+            <div><label class="form-label" for="search">Search users</label><input type="search" id="search" name="search" value="@Model.Search" class="form-control" placeholder="Username, email or formation" /></div>
+            <div><label class="form-label" for="role">Role or rank</label><select id="role" name="role" class="form-select"><option value="">All roles and ranks</option>
+                <optgroup label="PMIS roles">
+                    @foreach (var role in Role.All) { <option value="@role" selected="@(Model.SelectedRole == role)">@Role.DisplayName(role)</option> }
+                </optgroup>
+                <optgroup label="JCF ranks">
+                    @foreach (var rank in rankNames)
+                    {
+                        var value = $"rank:{rank.Key}";
+                        <option value="@value" selected="@(Model.SelectedRole == value)">@rank.Value</option>
+                    }
+                </optgroup>
+            </select></div>
+            <div class="filter-actions"><button class="btn btn-outline-primary">Apply filters</button>
+                @if (!string.IsNullOrEmpty(Model.Search) || !string.IsNullOrEmpty(Model.SelectedRole)) { <a asp-action="Users" class="btn btn-outline-secondary">Clear filters</a> }
+            </div>
+        </form>
+        @if (Model.Accounts.Count == 0) { <p class="panel-empty">No accounts match these filters.</p> }
+        else
+        {
+            <div class="table-responsive panel-table table-scroll admin-directory-scroll" role="region" aria-label="User accounts" tabindex="0">
+                <table class="table admin-directory-table mb-0">
+                    <thead><tr><th scope="col">Username</th><th scope="col">Personnel type</th><th scope="col">Regulation number</th><th scope="col">Employment number</th><th scope="col">PMIS role</th><th scope="col">Formation</th><th scope="col">Email</th><th scope="col">Status</th>
+                        @if (canResetPasswords) { <th scope="col">Actions</th> }
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var account in Model.Accounts)
+                    {
+                        var status = account.IsDeactivated ? "Deactivated" :
+                            account.LockoutEnabled && account.LockoutEnd > now ? "Locked" : account.MustChangePassword ? "Setup pending" : "Active";
+                        <tr><th scope="row"><span class="user-name"><span class="mini-avatar" aria-hidden="true">@((account.UserName ?? "U").FirstOrDefault().ToString().ToUpperInvariant())</span>@account.UserName</span></th>
+                            <td>@(account.PersonnelType switch { PersonnelType.PoliceOfficer => "Police Officer", PersonnelType.Civilian => "Civilian", _ => "Unspecified" })</td>
+                            <td>@(account.PersonnelType == PersonnelType.PoliceOfficer ? account.PersonnelNumber : null)</td>
+                            <td>@(account.PersonnelType == PersonnelType.Civilian ? account.PersonnelNumber : null)</td>
+                            <td>
+                                @(Model.AccountRoles[account.Id].Any() ? string.Join(", ", Model.AccountRoles[account.Id].Select(Role.DisplayName)) : "Unassigned")
+                                @if (account.PersonnelType == PersonnelType.PoliceOfficer && account.PoliceRank is JcfRank rank &&
+                                    rankNames.TryGetValue(((int)rank).ToString(CultureInfo.InvariantCulture), out var rankName))
+                                {
+                                    var shortRank = rank switch {
+                                        JcfRank.Constable => "Const.",
+                                        JcfRank.Corporal => "Cpl.",
+                                        JcfRank.Sergeant => "Sgt.",
+                                        JcfRank.Inspector => "Insp.",
+                                        JcfRank.AssistantSuperintendent => "ASP",
+                                        JcfRank.DeputySuperintendent => "DSP",
+                                        JcfRank.Superintendent => "Supt.",
+                                        JcfRank.SeniorSuperintendent => "SSP",
+                                        JcfRank.AssistantCommissioner => "ACP",
+                                        JcfRank.DeputyCommissioner => "DCP",
+                                        JcfRank.Commissioner => "Comm.",
+                                        _ => rankName
+                                    };
+                                    <small class="d-block text-nowrap"><abbr title="@rankName">@shortRank</abbr></small>
+                                }
+                            </td>
+                            <td>@(account.Division ?? "Unassigned")</td><td>@account.Email</td><td><span class="status-badge" data-status="@status">@status</span></td>
+                            @if (canResetPasswords)
+                            {
+                                <td>
+                                    @if (signedInAccountId != account.Id.ToString(CultureInfo.InvariantCulture) &&
+                                        Model.AccountRoles[account.Id].All(assignableRoles.Contains))
+                                    {
+                                        @if (!Model.AccountRoles[account.Id].Contains(Role.Administrator))
+                                        {
+                                            <a asp-action="EditUser" asp-route-id="@account.Id" class="text-nowrap me-2"
+                                               aria-label="Edit User @account.UserName">Edit User</a>
+                                        }
+                                        <a asp-action="ResetUserPassword" asp-route-id="@account.Id" class="text-nowrap"
+                                           aria-label="Reset password for @account.UserName">Reset password</a>
+                                        @if (!Model.AccountRoles[account.Id].Contains(Role.Administrator))
+                                        {
+                                            <form asp-action="SetAccountActivation" asp-route-id="@account.Id" method="post" class="mt-1">
+                                                <input type="hidden" name="version" value="@account.ConcurrencyStamp" />
+                                                <button type="submit" name="activate" value="@(account.IsDeactivated ? "true" : "false")"
+                                                        class="btn btn-sm @(account.IsDeactivated ? "btn-outline-primary" : "btn-outline-secondary") text-nowrap"
+                                                        aria-label="@(account.IsDeactivated ? "Activate" : "Deactivate") @account.UserName">
+                                                    @(account.IsDeactivated ? "Activate" : "Deactivate")
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <footer class="table-footer task-directory-footer">
+                <span>Showing @Model.Accounts.Count of @Model.MatchingUsers @(Model.MatchingUsers == 1 ? "user" : "users")</span>
+                @if (Model.PageCount > 1)
+                {
+                    <nav class="task-pagination" aria-label="User directory pages">
+                        @if (Model.Page > 1)
+                        {
+                            <a class="btn btn-outline-secondary" asp-action="Users" asp-route-search="@Model.Search" asp-route-role="@Model.SelectedRole"
+                               asp-route-page="@(Model.Page - 1)" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+                        }
+                        @for (var pageNumber = Math.Max(1, Model.Page - 2); pageNumber <= Math.Min(Model.PageCount, Model.Page + 2); pageNumber++)
+                        {
+                            if (pageNumber == Model.Page)
+                            {
+                                <span class="btn btn-primary" aria-current="page">@pageNumber</span>
+                            }
+                            else
+                            {
+                                <a class="btn btn-outline-secondary" asp-action="Users" asp-route-search="@Model.Search" asp-route-role="@Model.SelectedRole"
+                                   asp-route-page="@pageNumber" aria-label="Page @pageNumber">@pageNumber</a>
+                            }
+                        }
+                        @if (Model.Page < Model.PageCount)
+                        {
+                            <a class="btn btn-outline-secondary" asp-action="Users" asp-route-search="@Model.Search" asp-route-role="@Model.SelectedRole"
+                               asp-route-page="@(Model.Page + 1)" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                        }
+                    </nav>
+                }
+            </footer>
+        }
+    </section>
+
+    <section class="panel" aria-labelledby="recent-activity">
+        <header class="panel-heading"><h2 id="recent-activity"><i class="bi bi-clock-history" aria-hidden="true"></i>Recent activity</h2><span class="text-muted">UTC</span></header>
+        @if (!Model.ActivityAvailable) { <p class="panel-empty">Account activity is temporarily unavailable.</p> }
+        else if (Model.RecentActivity.Count == 0) { <p class="panel-empty">Sign-ins and account changes will appear here as they happen.</p> }
+        else
+        {
+            <ul class="activity-list admin-activity admin-panel-scroll" aria-labelledby="recent-activity" tabindex="0">
+                @foreach (var entry in Model.RecentActivity)
+                {
+                    var label = entry.Kind switch
+                    {
+                        AccountActivityKind.AccountCreated => "Account created",
+                        AccountActivityKind.PasswordChanged => "Password changed",
+                        AccountActivityKind.PasswordReset => "Temporary password reset",
+                        AccountActivityKind.AccountEdited => "User updated",
+                        AccountActivityKind.AccountActivated => "Account activated",
+                        AccountActivityKind.AccountDeactivated => "Account deactivated",
+                        AccountActivityKind.SettingsUpdated => "Workspace settings updated",
+                        AccountActivityKind.SignInFailed => "Failed sign-in",
+                        AccountActivityKind.SignInLocked => "Sign-in blocked by lockout",
+                        AccountActivityKind.SignIn => "Signed in",
+                        _ => "Account activity"
+                    };
+                    <li><div><strong>@label</strong><time datetime="@entry.OccurredAt.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture)">@entry.OccurredAt.ToString("dd MMM HH:mm")</time></div>
+                        <p>@(entry.Username ?? "Account unavailable")</p></li>
+                }
+            </ul>
+        }
+    </section>
+    </div>
+    <div class="admin-health-stack">
+        <section class="panel" aria-labelledby="login-statistics">
+            <header class="panel-heading"><h2 id="login-statistics"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>Login statistics</h2><span class="text-muted">Last 7 days</span></header>
+            @if (!Model.ActivityAvailable) { <p class="panel-empty">Login statistics are temporarily unavailable.</p> }
+            else
+            {
+                <dl class="admin-key-values">
+                    @foreach (var entry in signIns)
+                    { <div><dt>@entry.Label</dt><dd>@Model.SignIns.GetValueOrDefault(entry.Kind)</dd></div> }
+                </dl>
+            }
+        </section>
+        <section class="panel" aria-labelledby="system-health">
+            <header class="panel-heading"><h2 id="system-health"><i class="bi bi-activity" aria-hidden="true"></i>System health</h2></header>
+            <dl class="admin-key-values">
+                <div><dt>SQL Server</dt><dd><span class="status-badge" data-status="Active">Responding</span></dd></div>
+                <div><dt>Account totals query</dt><dd>@Model.SqlMilliseconds ms</dd></div>
+                <div><dt>Account activity</dt><dd><span class="status-badge" data-status="@(Model.ActivityAvailable ? "Active" : "Delayed")">@(Model.ActivityAvailable ? "Available" : "Unavailable")</span></dd></div>
+            </dl>
+            <p class="admin-panel-note">Checked <time datetime="@now.ToString("O")">@now.ToString("dd MMM yyyy HH:mm") UTC</time></p>
+        </section>
+    </div>
+</div>
+
+<div class="admin-detail-grid">
+    <section class="panel" aria-labelledby="user-roles">
+        <header class="panel-heading"><h2 id="user-roles"><i class="bi bi-shield-check" aria-hidden="true"></i>User roles</h2><span class="text-muted">Assignments</span></header>
+        <dl class="admin-key-values admin-panel-scroll" aria-labelledby="user-roles" tabindex="0">
+            @foreach (var role in Model.Roles)
+            {
+                <div><dt><a asp-action="Users" asp-route-role="@role.Name">@Role.DisplayName(role.Name)</a></dt><dd>@role.Count</dd></div>
+            }
+        </dl>
+    </section>
+    <section class="panel" aria-labelledby="formation-distribution">
+        <header class="panel-heading"><h2 id="formation-distribution"><i class="bi bi-diagram-3" aria-hidden="true"></i>Formation distribution</h2></header>
+        @if (Model.Divisions.Count == 0) { <p class="panel-empty">No users to show.</p> }
+        else
+        {
+            <ul class="admin-distribution admin-panel-scroll" aria-labelledby="formation-distribution" tabindex="0">
+                @foreach (var division in Model.Divisions)
+                {
+                    <li><div><span>@division.Name</span><strong>@division.Count</strong></div>
+                        <progress max="@Model.TotalUsers" value="@division.Count" aria-label="@division.Name users"></progress></li>
+                }
+            </ul>
+        }
+    </section>
+
+</div>
+</div>

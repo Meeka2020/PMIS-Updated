@@ -1,0 +1,96 @@
+@model RiskReviewForm
+@{
+    ViewData["Title"] = "Review risk";
+    var risk = (ProjectRisk)ViewData["Risk"]!;
+}
+<a asp-action="Risks" asp-route-projectId="@risk.ProjectId" class="back-link">Back to Risks</a>
+<header class="page-heading">
+    <div><h1>@risk.Title</h1><p>@risk.Reference · @risk.Project.ProjectName</p></div>
+    <span class="status-badge">@risk.StatusLabel</span>
+</header>
+<div class="row g-3">
+    <div class="col-lg-6">
+        <section class="panel h-100">
+            <header class="panel-heading"><h2>Assessment</h2></header>
+            <div class="p-3">
+                <p>@risk.Description</p>
+                <dl>
+                    <dt>Source</dt>
+                    <dd>
+                    @switch (risk.SourceModule)
+                    {
+                        case "Tasks":
+                            <a asp-controller="Tasks" asp-action="Details" asp-route-id="@risk.SourceRecordId">Task #@risk.SourceRecordId</a>
+                            break;
+                        case "Milestones":
+                            <a asp-controller="Projects" asp-action="Details" asp-route-id="@risk.ProjectId" asp-route-view="milestones">Milestone #@risk.SourceRecordId</a>
+                            break;
+                        case "Issues":
+                            <a asp-action="EditIssue" asp-route-id="@risk.SourceRecordId">Issue #@risk.SourceRecordId</a>
+                            break;
+                        case "Issue register":
+                            <a asp-action="Issues" asp-route-projectId="@risk.ProjectId">Project issue register</a>
+                            break;
+                        case "Phase reviews":
+                            <a asp-controller="Projects" asp-action="Details" asp-route-id="@risk.ProjectId" asp-route-view="lifecycle">Phase review #@risk.SourceRecordId</a>
+                            break;
+                        case "Resource requests":
+                            <a asp-controller="Resources" asp-action="Requests" asp-route-projectId="@risk.ProjectId">Resource request REQ-@risk.SourceRecordId</a>
+                            break;
+                        default:
+                            <a asp-controller="Projects" asp-action="Details" asp-route-id="@risk.ProjectId">@(risk.SourceModule ?? "Legacy risk")</a>
+                            @if (risk.SourceRecordId is int sourceId) { <span> #@sourceId</span> }
+                            break;
+                    }
+                    </dd>
+                    <dt>Rating</dt><dd>@risk.Priority (@risk.Score/25) · Likelihood @risk.Likelihood/5 · Impact @risk.ImpactScore/5</dd>
+                    <dt>First detected (UTC)</dt><dd>@risk.ReportedAt.ToString("dd MMM yyyy HH:mm")</dd>
+                    <dt>Owner</dt><dd>@(string.IsNullOrWhiteSpace(risk.Owner) ? "Unassigned" : risk.Owner)</dd>
+                    @if (risk.SignalKey is not null) { <dt>Review disposition</dt><dd>@risk.DispositionLabel</dd> }
+                    @if (!string.IsNullOrWhiteSpace(risk.ActionPlan)) { <dt>Mitigation</dt><dd class="text-break">@risk.ActionPlan</dd> }
+                </dl>
+            </div>
+        </section>
+    </div>
+    @if (ViewData["CanReview"] is true)
+    {
+        <div class="col-lg-6">
+            <section class="panel h-100">
+                <header class="panel-heading"><h2>Review and mitigation</h2></header>
+                <form asp-action="EditRisk" asp-route-id="@risk.Id" method="post" class="p-3">
+                    <input asp-for="Version" type="hidden" />
+                    <div asp-validation-summary="All" class="text-danger"></div>
+                    <label asp-for="OwnerId" class="form-label"></label>
+                    <select asp-for="OwnerId" asp-items='(IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>)ViewData["Owners"]!' class="form-select mb-3">
+                        <option value="">Unassigned</option>
+                    </select>
+                    <label asp-for="ActionPlan" class="form-label"></label>
+                    <textarea asp-for="ActionPlan" class="form-control mb-3" rows="3" maxlength="4000"></textarea>
+                    <label asp-for="Comment" class="form-label"></label>
+                    <textarea asp-for="Comment" class="form-control mb-3" rows="3" maxlength="2000"></textarea>
+                    <label asp-for="Disposition" class="form-label">Review decision</label>
+                    <select asp-for="Disposition" class="form-select mb-3">
+                        <option value="UnderReview">Under review</option>
+                        <option value="Accepted">Accept risk</option>
+                        <option value="Escalated">Escalate risk</option>
+                        <option value="ClosureRequested">Request closure</option>
+                    </select>
+                    <p class="field-note">PMIS closes the risk when an assessment confirms that the source condition has cleared.</p>
+                    <button class="btn btn-primary">Save review</button>
+                </form>
+            </section>
+        </div>
+    }
+</div>
+@if (risk.History.Count > 0)
+{
+    <section class="panel mt-3">
+        <header class="panel-heading"><h2>Review history</h2></header>
+        <ul class="list-group list-group-flush">
+        @foreach (var item in risk.History.OrderByDescending(item => item.PostedAt).ThenByDescending(item => item.Id))
+        {
+            <li class="list-group-item"><strong>@item.Author</strong> <small>@item.PostedAt.ToString("dd MMM yyyy HH:mm") UTC</small><p class="mb-0">@item.Note</p></li>
+        }
+        </ul>
+    </section>
+}

@@ -1,0 +1,45 @@
+@model ProjectCharter
+@{
+    ViewData["Title"] = "Sponsor review";
+    var project = Model.Project;
+}
+<div class="project-page">
+    <a asp-action="Charters" class="project-breadcrumb">Back to Charter Reviews</a>
+    <header class="page-heading">
+        <div><h1>Sponsor review</h1><p>@project.ProjectCode · @project.ProjectName</p></div>
+        <span class="status-badge">@Model.Status</span>
+    </header>
+    <section class="panel p-3 mb-3" aria-labelledby="sponsor-project-summary">
+        <h2 class="h5" id="sponsor-project-summary">Project summary</h2>
+        @if (!string.IsNullOrWhiteSpace(project.Description))
+        {
+            <p class="record-overview-notes">@project.Description</p>
+        }
+        <dl class="overview-grid mb-0">
+            <div><dt>Formation</dt><dd>@project.Division</dd></div>
+            <div><dt>Project Manager</dt><dd>@ViewData["ManagerName"]</dd></div>
+            <div><dt>Sponsor</dt><dd>@ViewData["SponsorName"]</dd></div>
+            <div><dt>Budget</dt><dd>J$ @project.Budget.ToString("N2")</dd></div>
+            <div><dt>Schedule</dt><dd>@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</dd></div>
+        </dl>
+    </section>
+    <section class="panel p-3 mb-3">
+        <h2 class="h5">Project charter</h2>
+        <p class="record-overview-notes">@(Model.Content ?? "No charter text recorded.")</p>
+        <h2 class="h5">Manager justification</h2>
+        <p class="record-overview-notes mb-0">@(string.IsNullOrWhiteSpace(Model.ManagerJustification) ? "No separate justification was recorded." : Model.ManagerJustification)</p>
+    </section>
+    <form asp-action="DecideCharter" asp-route-id="@Model.ProjectId" method="post" class="panel p-3">
+        <h2 class="h5">Record sponsor decision</h2>
+        <input asp-for="Version" type="hidden" />
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <label for="charter-decision-note" class="form-label">Decision note</label>
+        <textarea id="charter-decision-note" name="decisionNote" class="form-control mb-3" rows="3" maxlength="1000"
+                  aria-describedby="charter-rejection-help">@(ViewData.ModelState["decisionNote"]?.AttemptedValue)</textarea>
+        <p id="charter-rejection-help" class="field-note">Enter a reason when rejecting the charter.</p>
+        <div class="heading-actions">
+            <button class="btn btn-primary" type="submit" name="decision" value="@ProjectCharter.Approved">Approve Charter</button>
+            <button class="btn btn-outline-danger" type="submit" name="decision" value="@ProjectCharter.Rejected">Reject Charter</button>
+        </div>
+    </form>
+</div>
