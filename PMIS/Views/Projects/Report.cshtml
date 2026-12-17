@@ -96,7 +96,7 @@
                             <small class="record-code">@project.ProjectCode</small>
                         </td>
                         <td><span class="status-badge" data-status="@project.ProjectStatus">@project.ProjectStatus</span></td>
-                        <td>@project.TaskProgress.ToString("0.##")%</td>
+                        <td>@(project.ProjectStatus == ProjectCharter.Draft ? "Awaiting charter approval" : $"{project.TaskProgress:0.##}%")</td>
                         <td class="date">@project.EndDate.ToString("dd MMM yyyy")</td>
                         <td class="text-end">@project.Budget.ToString("N2")</td>
                     </tr>

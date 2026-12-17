@@ -55,7 +55,7 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
             .Take(3).Select(issue => new DashboardIssue(issue.Id, issue.Project.ProjectName, issue.Title,
                 issue.Severity, issue.Status, issue.DueDate)).ToListAsync();
         var risks = await db.ProjectRisks.AsNoTracking().Include(risk => risk.Project)
-            .Where(risk => (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring) &&
+            .Where(risk => risk.SignalKey == null && (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring) &&
                 visible.Any(project => project.ProjectID == risk.ProjectId))
             .OrderByDescending(risk => risk.ReportedAt).ThenByDescending(risk => risk.Id).Take(3).ToListAsync();
         var alerts = new List<DashboardDecisionAlert>();
@@ -69,11 +69,19 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
                 .Select(charter => new DashboardDecisionAlert(charter.ProjectId, charter.Project.ProjectName,
                     "Charter rejected", charter.DecisionNote, "Charter")).ToListAsync());
             alerts.AddRange(await db.ProjectDecisions.AsNoTracking()
-                .Where(item => item.Kind == ProjectDecisionKind.Extension && item.Status == ProjectDecision.Cancelled &&
+                .Where(item => (item.Kind == ProjectDecisionKind.Extension || item.Kind == ProjectDecisionKind.Cancellation) &&
+                    item.Status == ProjectDecision.Cancelled && item.Project.ProjectStatus == Project.CancelledStatus &&
                     mine.Any(project => project.ProjectID == item.ProjectId))
                 .OrderByDescending(item => item.DecidedAt)
                 .Select(item => new DashboardDecisionAlert(item.ProjectId, item.Project.ProjectName,
                     "Project cancelled", item.DecisionReason, "Details")).ToListAsync());
+            alerts.AddRange(await db.ProjectDecisions.AsNoTracking()
+                .Where(item => item.Kind == ProjectDecisionKind.Deferral && item.Status == ProjectDecision.Approved &&
+                    item.Project.ProjectStatus == Project.DeferredStatus &&
+                    mine.Any(project => project.ProjectID == item.ProjectId))
+                .OrderByDescending(item => item.DecidedAt)
+                .Select(item => new DashboardDecisionAlert(item.ProjectId, item.Project.ProjectName,
+                    "Project deferred", item.DecisionReason, "Details")).ToListAsync());
         }
         return View(new DashboardViewModel(projects, assignedCount, completedCount, onHoldCount,
             upcomingMilestones, upcomingMilestones.Count(item => item.IsDueSoon(today)), issueCount, openIssues, risks, alerts));

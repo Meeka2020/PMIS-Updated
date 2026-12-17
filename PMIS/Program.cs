@@ -22,8 +22,6 @@ builder.Services.AddDbContext<PMISDbContext>(options =>
     options.UseSqlServer(connectionString);
 });
 builder.Services.AddScoped<ProjectAccess>();
-builder.Services.AddScoped<RiskAssessment>();
-builder.Services.AddHostedService<RiskAssessmentWorker>();
 builder.Services.AddSingleton<AccountActivityWriter>();
 builder.Services.AddIdentity<User, IdentityRole<int>>(options =>
 {

@@ -88,8 +88,13 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
             .Select(charter => charter.Status).SingleOrDefaultAsync();
         if (project.ProjectStatus == Project.CancelledStatus)
             ViewData["CancellationReason"] = await db.ProjectDecisions.Where(item => item.ProjectId == id &&
-                item.Kind == ProjectDecisionKind.Extension && item.Status == ProjectDecision.Cancelled)
+                (item.Kind == ProjectDecisionKind.Extension || item.Kind == ProjectDecisionKind.Cancellation) &&
+                item.Status == ProjectDecision.Cancelled).OrderByDescending(item => item.DecidedAt)
                 .Select(item => item.DecisionReason).FirstOrDefaultAsync();
+        if (project.ProjectStatus == Project.DeferredStatus)
+            ViewData["DeferralReason"] = await db.ProjectDecisions.Where(item => item.ProjectId == id &&
+                item.Kind == ProjectDecisionKind.Deferral && item.Status == ProjectDecision.Approved)
+                .OrderByDescending(item => item.DecidedAt).Select(item => item.DecisionReason).FirstOrDefaultAsync();
         if (ViewData["View"] as string == "milestones")
             await LoadMilestoneDateRequests(project);
         return View(project);
@@ -215,7 +220,8 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
 
     private Task<Project?> BoardProject(int id) => access.For(User)
         .Include(item => item.Milestones).Include(item => item.Tasks)
-        .AsSplitQuery().SingleOrDefaultAsync(item => item.ProjectID == id && item.ProjectStatus != Project.CancelledStatus);
+        .AsSplitQuery().SingleOrDefaultAsync(item => item.ProjectID == id && item.ProjectStatus != Project.CancelledStatus &&
+            item.ProjectStatus != Project.DeferredStatus);
 
     private IActionResult ShowDeleteBucket(Project project, int phase)
     {
@@ -368,6 +374,8 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
             ModelState.AddModelError(nameof(Project.ProjectStatus), "Submit closeout for sponsor approval to complete this project.");
         if (input.EndDate.Date != project.EndDate.Date && IsOverdueForExtension(project))
             ModelState.AddModelError(nameof(Project.EndDate), "Request an extension through Changes and Closeout to change the end date of an overdue project.");
+        if (input.ProjectStatus == Project.DeferredStatus && project.ProjectStatus != Project.DeferredStatus)
+            ModelState.AddModelError(nameof(Project.ProjectStatus), "Submit a deferral through Changes and Closeout for sponsor approval.");
         await ValidateProject(input, account, project);
         if (ModelState.IsValid)
         {
@@ -392,31 +400,8 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
     }
 
     [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
-    public async Task<IActionResult> Delete(int id)
-    {
-        var project = await access.For(User).SingleOrDefaultAsync(project => project.ProjectID == id);
-        if (project == null)
-            return NotFound();
-        if (project.ProjectStatus == Project.CancelledStatus ||
-            await db.ProjectDateChanges.AnyAsync(change => change.ProjectId == id) ||
-            await db.ProjectDecisions.AnyAsync(item => item.ProjectId == id && item.Kind == ProjectDecisionKind.Extension))
-            return Conflict("This project has schedule decision history and cannot be deleted.");
-        if (await db.ResourceRequests.AnyAsync(request => request.ProjectId == id))
-        {
-            TempData["Error"] = "This project has resource request history and cannot be deleted.";
-            return RedirectToAction(nameof(Details), new { id, view = "overview" });
-        }
-        if (await db.ProjectIssues.AnyAsync(issue => issue.ProjectId == id) ||
-            await db.ProjectRisks.AnyAsync(risk => risk.ProjectId == id))
-        {
-            TempData["Error"] = "This project has issue or risk history and cannot be deleted.";
-            return RedirectToAction(nameof(Details), new { id, view = "overview" });
-        }
-        db.Projects.Remove(project);
-        await db.SaveChangesAsync();
-        TempData["Notice"] = "Project deleted.";
-        return RedirectToAction(nameof(Index));
-    }
+    public IActionResult Delete(int id) =>
+        Conflict("Project records are retained. Request cancellation through Changes and Closeout.");
 
     private IQueryable<User> ManagerAccounts() =>
         from user in db.Users

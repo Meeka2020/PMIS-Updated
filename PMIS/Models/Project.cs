@@ -8,6 +8,7 @@ namespace PMIS.Models;
 public class Project : IValidatableObject
 {
     public const string CancelledStatus = "Cancelled";
+    public const string DeferredStatus = "Deferred";
     [ConcurrencyCheck]
     public Guid Version { get; set; } = Guid.NewGuid();
 
@@ -112,7 +113,7 @@ public class Project : IValidatableObject
         Tasks.Count(task => task.Status == ProjectTask.CompletedStatus), Tasks.Count);
 
     public static IReadOnlyList<string> Statuses { get; } =
-        ["Draft", "Upcoming", "Active", "Delayed", "Completed"];
+        ["Draft", "Upcoming", "Active", "Delayed", DeferredStatus, "Completed"];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

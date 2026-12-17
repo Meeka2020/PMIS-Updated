@@ -29,6 +29,9 @@ END;
 IF COL_LENGTH(N'dbo.ProjectRisks', N'SourceTaskId') IS NULL
     ALTER TABLE dbo.ProjectRisks ADD SourceTaskId int NULL;
 
+IF COL_LENGTH(N'dbo.ProjectRisks', N'SourceMilestoneId') IS NULL
+    ALTER TABLE dbo.ProjectRisks ADD SourceMilestoneId int NULL;
+
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.ProjectRisks')
     AND name = N'IX_ProjectRisks_SourceTaskId')
     DROP INDEX IX_ProjectRisks_SourceTaskId ON dbo.ProjectRisks;
@@ -57,6 +60,17 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Proje
     AND name = N'IX_ProjectRisks_ProjectId_SignalKey')
     EXEC(N'CREATE UNIQUE INDEX IX_ProjectRisks_ProjectId_SignalKey ON dbo.ProjectRisks(ProjectId, SignalKey)
         WHERE SignalKey IS NOT NULL;');
+
+EXEC(N'
+    DECLARE @archived TABLE (Id int);
+    DECLARE @now datetime2 = SYSUTCDATETIME();
+    UPDATE dbo.ProjectRisks
+       SET Status = 3, SystemClosedAt = @now, Version = NEWID()
+    OUTPUT inserted.Id INTO @archived
+    WHERE SignalKey IS NOT NULL AND Status IN (0, 1);
+    INSERT dbo.RiskUpdates (ProjectRiskId, PostedAt, Author, Note)
+    SELECT Id, @now, N''PMIS'', N''Archived the system-generated risk. Assigned project users now report risks and issues.''
+    FROM @archived;');
 
 IF OBJECT_ID(N'dbo.RiskInputs', N'U') IS NULL
     CREATE TABLE dbo.RiskInputs (

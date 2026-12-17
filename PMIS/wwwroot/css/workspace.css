@@ -12,6 +12,7 @@
     --status-completed: #627e9c;
     --status-upcoming: #6542bb;
     --status-draft: #b66b08;
+    --status-deferred: #596e83;
     grid-template-columns: clamp(15rem, 17vw, 17rem) minmax(0, 1fr);
     background: #dfeafb linear-gradient(180deg, #e1edfc, #ddeafb);
 }
@@ -166,6 +167,7 @@
 [data-status="Delayed"], [data-status="On Hold"], [data-status="Locked"], [data-status="Overdue"] { --status-color: var(--status-delayed); --status-bg: #fde5e8; --status-text: #a51a30; }
 [data-status="Completed"] { --status-color: var(--status-completed); --status-bg: #e5edf6; --status-text: #25466b; }
 [data-status="Draft"] { --status-color: var(--status-draft); --status-bg: #fff1cf; --status-text: #754400; }
+[data-status="Deferred"] { --status-color: var(--status-deferred); --status-bg: #e6edf4; --status-text: #394e66; }
 [data-status="Upcoming"] { --status-color: var(--status-upcoming); --status-bg: #eee6fc; --status-text: #542b95; }
 [data-status="In Progress"] { --status-color: #0a5fbd; --status-bg: #e1edfd; --status-text: #134f90; }
 [data-status="Setup pending"] { --status-color: #aa6508; --status-bg: #fff1cb; --status-text: #7c4504; }
@@ -1301,7 +1303,8 @@
 .dashboard-workspace .health-ring:not(.is-empty, .workload-ring) {
     background: conic-gradient(#087d48 0 var(--active-end), #c92341 var(--active-end) var(--delayed-end),
         #9daec5 var(--delayed-end) var(--completed-end), #6638c6 var(--completed-end) var(--upcoming-end),
-        var(--status-draft) var(--upcoming-end) var(--draft-end), #563747 var(--draft-end) 100%);
+        var(--status-draft) var(--upcoming-end) var(--draft-end),
+        var(--status-deferred) var(--draft-end) var(--deferred-end), #563747 var(--deferred-end) 100%);
 }
 .dashboard-workspace .overview-card .health-legend { min-width: 0; font-size: 1rem; line-height: 1.45; }
 .dashboard-workspace .overview-card .health-legend li { gap: .4rem; }

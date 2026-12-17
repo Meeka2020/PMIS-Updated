@@ -33,7 +33,8 @@
     var completedEnd = projects.Count == 0 ? 0 : delayedEnd + 100m * metrics[3].Value / projects.Count;
     var upcomingEnd = projects.Count == 0 ? 0 : completedEnd + 100m * metrics[4].Value / projects.Count;
     var draftEnd = projects.Count == 0 ? 0 : upcomingEnd + 100m * counts.GetValueOrDefault("Draft") / projects.Count;
-    var ring = $"--active-end:{activeEnd.ToString(CultureInfo.InvariantCulture)}%;--delayed-end:{delayedEnd.ToString(CultureInfo.InvariantCulture)}%;--completed-end:{completedEnd.ToString(CultureInfo.InvariantCulture)}%;--upcoming-end:{upcomingEnd.ToString(CultureInfo.InvariantCulture)}%;--draft-end:{draftEnd.ToString(CultureInfo.InvariantCulture)}%";
+    var deferredEnd = projects.Count == 0 ? 0 : draftEnd + 100m * counts.GetValueOrDefault(Project.DeferredStatus) / projects.Count;
+    var ring = $"--active-end:{activeEnd.ToString(CultureInfo.InvariantCulture)}%;--delayed-end:{delayedEnd.ToString(CultureInfo.InvariantCulture)}%;--completed-end:{completedEnd.ToString(CultureInfo.InvariantCulture)}%;--upcoming-end:{upcomingEnd.ToString(CultureInfo.InvariantCulture)}%;--draft-end:{draftEnd.ToString(CultureInfo.InvariantCulture)}%;--deferred-end:{deferredEnd.ToString(CultureInfo.InvariantCulture)}%";
 }
 <header class="page-heading dashboard-heading">
     <div><h1>Project Dashboard</h1><p>Project Management Information System</p></div>
@@ -74,6 +75,10 @@
                 @if (counts.TryGetValue(Project.CancelledStatus, out var cancelledCount))
                 {
                     <li><span class="status-dot" data-status="Cancelled"></span>Cancelled<strong>@cancelledCount</strong></li>
+                }
+                @if (counts.TryGetValue(Project.DeferredStatus, out var deferredCount))
+                {
+                    <li><span class="status-dot" data-status="@Project.DeferredStatus"></span>Deferred<strong>@deferredCount</strong></li>
                 }
             </ul>
         </div>

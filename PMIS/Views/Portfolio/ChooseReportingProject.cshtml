@@ -1,0 +1,19 @@
+@model IReadOnlyList<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>
+@{
+    var action = (string)ViewData["ReportAction"]!;
+}
+<header class="page-heading"><div><h1>@ViewData["Title"]</h1></div></header>
+@if (Model.Count == 0)
+{
+    <p class="panel panel-empty">You have no open project assignments available for reporting.</p>
+}
+else
+{
+    <form asp-action="@action" method="get" class="panel p-3">
+        <label for="projectId" class="form-label">Project</label>
+        <select id="projectId" name="projectId" asp-items="Model" class="form-select mb-3" required>
+            <option value="">Choose an assigned project</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Continue</button>
+    </form>
+}

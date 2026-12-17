@@ -3,7 +3,8 @@
     ViewData["Title"] = Model.ProjectName;
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
     var cancelled = Model.ProjectStatus == Project.CancelledStatus;
-    var canDelete = !cancelled && Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var canEditProject = !cancelled && Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var canDelete = canEditProject && Model.ProjectStatus != Project.DeferredStatus;
     var canDeleteTasks = canDelete && Model.ProjectStatus != "Completed";
     var staff = User.IsInRole(Role.Staff);
     var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -112,7 +113,7 @@
         </div>
     </div>
     <div class="heading-actions">
-        @if (canDelete)
+        @if (canEditProject)
         {
             @if (currentView == "board" && User.IsInRole(Role.Manager) && Model.ManagerID.ToString() == accountId)
             {
@@ -124,7 +125,7 @@
                 <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@Model.ProjectID" class="btn btn-outline-primary">Request resource</a>
             }
             <a asp-action="Edit" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary">Edit project</a>
-            @if (Model.ProjectStatus != "Completed")
+            @if (canDelete && Model.ProjectStatus != "Completed")
             {
                 <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New task</a>
             }
@@ -136,6 +137,10 @@
 {
     <div class="alert alert-danger"><strong>Project cancelled</strong><div>@ViewData["CancellationReason"]</div></div>
 }
+else if (Model.ProjectStatus == Project.DeferredStatus)
+{
+    <div class="alert alert-warning"><strong>Project deferred</strong><div>@ViewData["DeferralReason"]</div></div>
+}
 <nav class="section-tabs panel project-tabs" aria-label="Project views">
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="board" aria-current="@(currentView == "board" ? "page" : null)"><i class="bi bi-kanban" aria-hidden="true"></i>Board <span>@Model.Tasks.Count</span></a>
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="updates" aria-current="@(currentView == "updates" ? "page" : null)"><i class="bi bi-activity" aria-hidden="true"></i>Weekly updates <span>@Model.Updates.Count</span></a>
@@ -144,7 +149,7 @@
     {
         <a asp-action="Charter" asp-route-id="@Model.ProjectID"><i class="bi bi-file-text" aria-hidden="true"></i>Charter <span>@charterStatus</span></a>
     }
-    @if (Model.ManagerID.ToString() == accountId && (User.IsInRole(Role.Manager) || canDelete) &&
+    @if (Model.ManagerID.ToString() == accountId && (User.IsInRole(Role.Manager) || canEditProject) &&
         (ViewData["CharterStatus"] as string == ProjectCharter.Approved || cancelled ||
             (Model.ProjectStatus is "Active" or "Upcoming" or "Delayed" && Model.EndDate.Date < JamaicaTime.FromUtc(DateTime.UtcNow).Date)))
     {
@@ -186,14 +191,13 @@
             <div><dt>Category</dt><dd>@Model.Category</dd></div>
             <div><dt>Team</dt><dd>@Model.Team</dd></div>
             <div><dt>Budget</dt><dd>@Model.Budget.ToString("N2")</dd></div>
-            <div><dt>Progress</dt><dd>@Model.TaskProgress.ToString("0.##")%</dd></div>
+            <div><dt>Progress</dt><dd>@(Model.ProjectStatus == ProjectCharter.Draft ? "Awaiting charter approval" : $"{Model.TaskProgress:0.##}%")</dd></div>
             <div><dt>Sponsor</dt><dd>@(Model.Sponsor ?? "No sponsor recorded")</dd></div>
         </dl>
-        @if (canDelete)
+        @if (Model.ManagerID.ToString() == accountId && ViewData["CharterStatus"] as string == ProjectCharter.Approved &&
+            Model.ProjectStatus is "Upcoming" or "Active" or "Delayed" or Project.DeferredStatus)
         {
-            <form asp-action="Delete" asp-route-id="@Model.ProjectID" method="post" onsubmit="return confirm('Delete this project and its tasks and updates?');">
-                <button class="btn btn-outline-danger">Delete project</button>
-            </form>
+            <a asp-action="Decisions" asp-route-id="@Model.ProjectID" class="btn btn-outline-secondary">Request deferral or cancellation</a>
         }
     </section>
 }

@@ -15,6 +15,7 @@
     var canSubmitDeliverable = ViewData["CanSubmitDeliverable"] is true;
     var canLogIssue = ViewData["CanLogTaskIssue"] is true;
     var cancelled = Model.Status == ProjectTask.CancelledStatus;
+    var discussionWritable = !cancelled && project.ProjectStatus != Project.DeferredStatus;
     var overdue = !cancelled && Model.Status != ProjectTask.CompletedStatus && Model.EndDate.Date < DateTime.Today;
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
     var bucketNames = project.GetBoardPhaseNames();
@@ -58,6 +59,10 @@
             @if (manager)
             {
                 <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@project.ProjectID">View project risks</a>
+            }
+            @if (ViewData["CanRecordTaskRisk"] is true)
+            {
+                <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@project.ProjectID" asp-route-taskId="@Model.Id">Record risk</a>
             }
             @if (manager)
             {
@@ -213,7 +218,7 @@
                             <strong>@NameFor(comment.AuthorId)</strong>
                             <div class="task-comment-actions">
                                 <time datetime="@comment.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")">@comment.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
-                                @if (!cancelled && (manager || accountId == comment.AuthorId.ToString()))
+                                @if (discussionWritable && (manager || accountId == comment.AuthorId.ToString()))
                                 {
                                     <form asp-action="DeleteComment" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('Delete this message?');">
                                         <input type="hidden" name="commentId" value="@comment.Id" />
@@ -227,7 +232,7 @@
                     </article>
                 }
                 </div>
-                @if (!cancelled && (canPublishDiscussion || canSendDiscussion))
+                @if (discussionWritable && (canPublishDiscussion || canSendDiscussion))
                 {
                 var actionLabel = canPublishDiscussion ? "Publish to Project Team" : "Send to Project Manager";
                 <form asp-action="AddComment" asp-route-id="@Model.Id" method="post" class="task-discussion-composer">
@@ -266,6 +271,7 @@
                         @if (canLogIssue)
                         {
                         <form asp-action="LogTaskIssue" asp-route-id="@Model.Id" method="post">
+                                <p class="field-note">Report a problem that has already happened.</p>
                             <label class="form-label" for="task-issue-title">Issue title</label>
                             <input class="form-control mb-2" id="task-issue-title" name="title" maxlength="200" required />
                             <label class="form-label" for="task-issue-description">Describe the issue</label>

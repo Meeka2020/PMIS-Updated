@@ -6,7 +6,6 @@
         (User.IsInRole(Role.Manager) || User.IsInRole(Role.CommandingOfficer) || User.IsInRole(Role.Administrator));
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
     var accountId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    var delayIds = (HashSet<int>)ViewData["MilestoneDelayIds"]!;
     var dateRequests = (ILookup<int, MilestoneDateRequest>)ViewData["MilestoneDateRequests"]!;
     var canReviewDates = projectOpen && Model.ManagerID == accountId && User.IsInRole(Role.Manager);
     var taskLists = Model.Tasks.ToLookup(task => task.MilestoneId);
@@ -94,7 +93,17 @@ else
                             <p class="mb-0">@myCompleted of @myTasks.Length assigned tasks completed
                                 (@Project.CalculateTaskProgress(myCompleted, myTasks.Length).ToString("0.##")%)</p>
                         }
-                        @if (projectOpen && User.IsInRole(Role.Staff) && status == "Overdue" && delayIds.Contains(milestone.Id) &&
+                        @if (projectOpen && accountId != 0 && (Model.ManagerID == accountId ||
+                            milestone.OwnerId == accountId || myTasks.Any(task => task.Status != ProjectTask.CancelledStatus)))
+                        {
+                            <div class="d-flex gap-3 mt-2">
+                                <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@Model.ProjectID"
+                                   asp-route-milestoneId="@milestone.Id">Record risk</a>
+                                <a asp-controller="Portfolio" asp-action="EditIssue" asp-route-projectId="@Model.ProjectID"
+                                   asp-route-milestoneId="@milestone.Id">Report issue</a>
+                            </div>
+                        }
+                        @if (projectOpen && User.IsInRole(Role.Staff) && status == "Overdue" &&
                             !dateRequests[milestone.Id].Any(item => item.Status == ProjectDecision.Submitted))
                         {
                             <details class="mt-3">

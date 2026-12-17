@@ -54,7 +54,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
     public async Task<IActionResult> New(int? projectId, bool fromMilestones = false)
     {
         var projects = access.For(User).AsNoTracking().Where(project =>
-            project.ProjectStatus != "Completed" && project.ProjectStatus != Project.CancelledStatus);
+            project.ProjectStatus != "Completed" && project.ProjectStatus != Project.CancelledStatus && project.ProjectStatus != Project.DeferredStatus);
         if (projectId.HasValue)
             return await projects.AnyAsync(project => project.ProjectID == projectId)
                 ? RedirectToAction(nameof(Create), new { projectId, fromMilestones }) : NotFound();
@@ -69,7 +69,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             .SingleOrDefaultAsync(project => project.ProjectID == projectId);
         if (project == null)
             return NotFound();
-        if (project.ProjectStatus is "Completed" or Project.CancelledStatus)
+        if (project.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before adding tasks.");
 
         if (!ModelState.IsValid || boardPhase.HasValue && !project.HasBoardPhase(boardPhase.Value))
@@ -90,7 +90,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             .SingleOrDefaultAsync(project => project.ProjectID == projectId);
         if (project == null)
             return NotFound();
-        if (project.ProjectStatus is "Completed" or Project.CancelledStatus)
+        if (project.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before adding tasks.");
 
         task.ProjectId = projectId;
@@ -131,7 +131,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(task => task.Project).Include(task => task.AdditionalAssignees)
             .SingleOrDefaultAsync(task => task.Id == id);
         if (task is null) return NotFound();
-        if (task.Status == ProjectTask.CancelledStatus) return Conflict("This task was cancelled.");
+        if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         if (!CanManageTask() && !IsAssignedToCurrentUser(task)) return Forbid();
         return await ShowForm(task.Project!, task);
     }
@@ -145,7 +145,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             .SingleOrDefaultAsync(task => task.Id == id);
         if (task == null)
             return NotFound();
-        if (task.Status == ProjectTask.CancelledStatus) return Conflict("This task was cancelled.");
+        if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         var assigned = IsAssignedToCurrentUser(task);
         var manager = CanManageTask();
         if (!manager && !assigned) return Forbid();
@@ -208,7 +208,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(item => item.Project).ThenInclude(project => project!.Milestones)
             .SingleOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId);
         if (task is null) return NotFound();
-        if (task.Status == ProjectTask.CancelledStatus) return Conflict("This task was cancelled.");
+        if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         var inheritedPhase = task.Project!.Milestones.FirstOrDefault(item => item.Id == task.MilestoneId)?.Phase;
         if (!ModelState.IsValid || phase is not { } destination ||
             (destination == 0 ? inheritedPhase.HasValue : !task.Project.HasBoardPhase(destination)))
@@ -236,8 +236,8 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
             .SingleOrDefaultAsync(item => item.Id == id);
         ViewData["FromTask"] = fromTask;
-        return task is null ? NotFound() : task.Status == ProjectTask.CancelledStatus
-            ? Conflict("This task was cancelled.") : await ShowAssignment(task);
+        return task is null ? NotFound() : TaskWorkPaused(task)
+            ? Conflict("This task cannot be changed while its project is deferred or cancelled.") : await ShowAssignment(task);
     }
 
     [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
@@ -247,7 +247,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
             .SingleOrDefaultAsync(item => item.Id == id);
         if (task is null) return NotFound();
-        if (task.Status == ProjectTask.CancelledStatus) return Conflict("This task was cancelled.");
+        if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         if (task.Version != version)
             return Conflict("The task changed. Reopen it before assigning it.");
         var maxAssignees = task.Project!.TaskAssigneeLimit;
@@ -305,7 +305,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(task => task.Project).SingleOrDefaultAsync(task => task.Id == id);
         if (task == null)
             return NotFound();
-        if (task.Project!.ProjectStatus is "Completed" or Project.CancelledStatus)
+        if (task.Project!.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before deleting tasks.");
         if (task.Version != version)
             return Conflict("This task changed. Refresh the page before deleting it.");
@@ -343,7 +343,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
                 projects.Any(project => project.ProjectID == item.ProjectId));
         if (task is null) return NotFound();
         var project = task.Project!;
-        if (task.Version != version || project.ProjectStatus is "Completed" or Project.CancelledStatus)
+        if (task.Version != version || project.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("The task or project changed. Refresh the deleted tasks list.");
         task.DeletedAt = null;
         task.DeletedById = null;

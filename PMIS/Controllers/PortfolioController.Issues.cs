@@ -35,6 +35,8 @@ public partial class PortfolioController
         DateOnly? fromDate = null, DateOnly? toDate = null, string? dateField = null, int page = 1, string? summary = null)
     {
         var projects = access.For(User);
+        ViewData["CanReportIssue"] = await access.ReportingProjects(User)
+            .AnyAsync(project => !projectId.HasValue || project.ProjectID == projectId);
         var query = VisibleIssues().AsNoTracking();
         if (history)
             mine = false;
@@ -142,11 +144,18 @@ public partial class PortfolioController
     }
 
     [HttpGet]
-    public async Task<IActionResult> EditIssue(int? id)
+    public async Task<IActionResult> EditIssue(int? id, int? projectId, int? taskId, int? milestoneId)
     {
         if (id is null)
-            return await IssueEditor(new IssueForm(), null);
-        var issue = await VisibleIssues().Include(i => i.History).SingleOrDefaultAsync(i => i.Id == id);
+        {
+            if (projectId is null) return await ChooseReportingProject(nameof(EditIssue));
+            if (IssueReporterId is not int accountId) return Forbid();
+            if (!await access.ReportingProjects(User).AnyAsync(project => project.ProjectID == projectId)) return NotFound();
+            await ValidateIssueWork(projectId.Value, accountId, taskId, milestoneId);
+            if (!ModelState.IsValid) return NotFound();
+            return await IssueEditor(new IssueForm { ProjectId = projectId.Value, TaskId = taskId, MilestoneId = milestoneId }, null);
+        }
+        var issue = await VisibleIssues().Include(i => i.Project).Include(i => i.History).SingleOrDefaultAsync(i => i.Id == id);
         if (issue is null) return NotFound();
         return await IssueEditor(new IssueForm
         {
@@ -183,16 +192,21 @@ public partial class PortfolioController
     public async Task<IActionResult> EditIssue(int? id, IssueForm form)
     {
         var issue = id.HasValue
-            ? await VisibleIssues().Include(i => i.History).SingleOrDefaultAsync(i => i.Id == id)
+            ? await VisibleIssues().Include(i => i.Project).Include(i => i.History).SingleOrDefaultAsync(i => i.Id == id)
             : null;
         if (id.HasValue && issue is null) return NotFound();
+        if (IssueReporterId is not int accountId) return Forbid();
+        if (issue is not null && !await CanEditIssue(issue)) return Forbid();
         var projectId = issue?.ProjectId ?? form.ProjectId;
         if (issue is not null && form.ProjectId != projectId)
             ModelState.AddModelError(nameof(form.ProjectId), "An existing issue stays with its project.");
-        var project = await access.For(User).AsNoTracking().Where(p => p.ProjectID == projectId)
-            .Select(p => new { p.ManagerID }).SingleOrDefaultAsync();
-        if (project is null)
-            ModelState.AddModelError(nameof(form.ProjectId), "Choose an available project.");
+        var project = issue?.Project;
+        if (issue is null)
+        {
+            project = await access.ReportingProjects(User).AsNoTracking().SingleOrDefaultAsync(p => p.ProjectID == projectId);
+            if (project is null) return NotFound();
+            await ValidateIssueWork(projectId, accountId, form.TaskId, form.MilestoneId);
+        }
         if (form.RiskUpdateId.HasValue && !await db.Updates.AnyAsync(u =>
             u.Id == form.RiskUpdateId && u.ProjectId == projectId && u.Risks != null && u.Risks.Trim() != ""))
             ModelState.AddModelError(nameof(form.RiskUpdateId), "Choose a risk update from this project.");
@@ -209,7 +223,8 @@ public partial class PortfolioController
                 .Select(user => user.UserName).SingleOrDefaultAsync();
             issue = new ProjectIssue
             {
-                ProjectId = projectId, ReportedAt = now, ReportedById = IssueReporterId,
+                ProjectId = projectId, ReportedAt = now, ReportedById = accountId,
+                SourceTaskId = form.TaskId, SourceMilestoneId = form.MilestoneId,
                 Owner = string.IsNullOrWhiteSpace(manager) ? "Project Manager" : manager[..Math.Min(manager.Length, 100)]
             };
         }
@@ -218,7 +233,7 @@ public partial class PortfolioController
         issue.DueDate = form.DueDate!.Value.Date;
         issue.Impact = form.Impact?.Trim();
         issue.ActionPlan = form.ActionPlan?.Trim();
-        issue.Status = form.Status;
+        issue.Status = id.HasValue ? form.Status : IssueStatus.Open;
         issue.Severity = form.Severity;
         issue.RiskUpdateId = form.RiskUpdateId;
         issue.Version = Guid.NewGuid();
@@ -234,19 +249,39 @@ public partial class PortfolioController
         {
             return Conflict("This issue changed. Reopen it from the register before saving.");
         }
-        return RedirectToAction(nameof(Issues));
+        TempData["Notice"] = id.HasValue ? "Issue saved." : "Issue reported.";
+        return RedirectToAction(nameof(Issues), new { projectId });
+    }
+
+    private async Task<bool> CanEditIssue(ProjectIssue issue)
+    {
+        if (IssueReporterId is not int accountId) return false;
+        if (User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer) ||
+            (User.IsInRole(Role.Manager) && issue.Project.ManagerID == accountId)) return true;
+        return issue.ReportedById == accountId &&
+            await access.ReportingProjects(User).AnyAsync(project => project.ProjectID == issue.ProjectId);
+    }
+
+    private async Task ValidateIssueWork(int projectId, int accountId, int? taskId, int? milestoneId)
+    {
+        await ValidateReportingWork(projectId, accountId, taskId, milestoneId);
+        if (taskId.HasValue && Role.IsTaskContributor(User) &&
+            await db.WorkspaceSettings.AnyAsync(settings => settings.Id == WorkspaceSettings.WorkspaceId && !settings.TeamCanLogTaskIssues))
+            ModelState.AddModelError(nameof(IssueForm.TaskId), "Task issue reporting is disabled for project team members.");
     }
 
     private async Task<IActionResult> IssueEditor(IssueForm form, ProjectIssue? issue)
     {
         var projects = access.For(User).AsNoTracking();
-        ViewData["Projects"] = new SelectList(await projects.OrderBy(p => p.ProjectName).ToListAsync(),
-            nameof(Project.ProjectID), nameof(Project.ProjectName));
-        var issueProjectId = issue?.ProjectId;
+        ViewData["IssueProjectName"] = issue?.Project.ProjectName ??
+            await projects.Where(project => project.ProjectID == form.ProjectId).Select(project => project.ProjectName).SingleAsync();
+        ViewData["CanEditIssue"] = issue is null || await CanEditIssue(issue);
+        if (issue is null && IssueReporterId is int accountId) await LoadReportingWork(form.ProjectId, accountId);
+        var issueProjectId = form.ProjectId;
         var riskUpdates = await (from update in db.Updates
             join project in projects on update.ProjectId equals project.ProjectID
             where update.Risks != null && update.Risks.Trim() != "" &&
-                (!issueProjectId.HasValue || update.ProjectId == issueProjectId)
+                update.ProjectId == issueProjectId
             orderby update.UpdatedOn descending
             select new { update.Id, project.ProjectName, update.UpdatedOn }).ToListAsync();
         ViewData["RiskUpdates"] = riskUpdates.Select(u => new SelectListItem(

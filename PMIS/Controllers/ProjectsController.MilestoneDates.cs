@@ -8,16 +8,9 @@ namespace PMIS.Controllers;
 
 public partial class ProjectsController
 {
-    private IQueryable<int> MilestonesWithActiveDelay(int projectId) =>
-        db.ProjectRisks.Where(risk => risk.ProjectId == projectId && risk.Kind == RiskKind.MilestoneDelay &&
-            risk.SourceModule == "Milestones" && risk.SourceRecordId != null &&
-            (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring))
-            .Select(risk => risk.SourceRecordId!.Value);
-
     private async Task LoadMilestoneDateRequests(Project project)
     {
         var ids = project.Milestones.Select(item => item.Id).ToArray();
-        ViewData["MilestoneDelayIds"] = (await MilestonesWithActiveDelay(project.ProjectID).ToListAsync()).ToHashSet();
         ViewData["MilestoneDateRequests"] = (await db.MilestoneDateRequests.AsNoTracking()
             .Where(item => ids.Contains(item.MilestoneId))
             .OrderByDescending(item => item.RequestedAt).ThenByDescending(item => item.Id).ToListAsync())
@@ -32,9 +25,8 @@ public partial class ProjectsController
         var milestone = project?.Milestones.SingleOrDefault(item => item.Id == milestoneId);
         if (project is null || milestone is null) return NotFound();
         if (!CanSubmitDecision(project) || milestone.StatusOn(TodayInJamaica(),
-                project.Tasks.Where(task => task.MilestoneId == milestoneId).ToList()) != "Overdue" ||
-            !await MilestonesWithActiveDelay(id).ContainsAsync(milestoneId))
-            return MilestoneDateResult(id, milestoneId, "Only overdue milestones with an active milestone delay risk can be rescheduled here.", error: true);
+            project.Tasks.Where(task => task.MilestoneId == milestoneId).ToList()) != "Overdue")
+            return MilestoneDateResult(id, milestoneId, "Only overdue milestones can be rescheduled here.", error: true);
         reason = reason?.Trim();
         if (!ModelState.IsValid || proposedDate is not { } date || date < TodayInJamaica() ||
             reason is not { Length: > 0 and <= 1000 })

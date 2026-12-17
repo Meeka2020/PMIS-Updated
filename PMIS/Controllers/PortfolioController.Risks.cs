@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using PMIS.Data;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -19,11 +18,22 @@ public partial class PortfolioController
     {
         var projects = access.For(User);
         var legacy = view == "legacy";
-        var query = VisibleRisks().AsNoTracking().Where(risk => legacy ? risk.SignalKey == null : risk.SignalKey != null);
+        if (projectId.HasValue && !await projects.AnyAsync(project => project.ProjectID == projectId))
+            return NotFound();
+        var query = VisibleRisks().AsNoTracking();
+        if (legacy) query = query.Where(risk => risk.SignalKey != null || risk.SourceModule == null);
         search = search?.Trim();
-        var matrix = view == "matrix";
-        var history = view == "history" || (allWeeklyRisks && !matrix);
-        var cell = !legacy && !matrix && !history && likelihood is >= 1 and <= 5 && impact is >= 1 and <= 5;
+        var matrix = view == "matrix" && projectId.HasValue;
+        var history = view == "history";
+        var weekly = view == "weekly" || (allWeeklyRisks && !matrix && !history);
+        if (!legacy && !history)
+            query = query.Where(risk => risk.SignalKey == null && risk.SourceModule == "Manual");
+        var reportingProjects = access.ReportingProjects(User);
+        ViewData["CanRecordRisk"] = await reportingProjects.AnyAsync(project => !projectId.HasValue || project.ProjectID == projectId);
+        ViewData["CanRecordRiskReview"] = projectId.HasValue && IssueReporterId is int reviewerId &&
+            User.IsInRole(Role.Manager) && await reportingProjects.AnyAsync(project =>
+                project.ProjectID == projectId && project.ManagerID == reviewerId);
+        var cell = projectId.HasValue && !legacy && !matrix && !history && !weekly && likelihood is >= 1 and <= 5 && impact is >= 1 and <= 5;
         if (projectId.HasValue) query = query.Where(i => i.ProjectId == projectId);
         if (!string.IsNullOrWhiteSpace(formation)) query = query.Where(i => i.Project.Division == formation);
         var scope = projects.Where(project => (!projectId.HasValue || project.ProjectID == projectId) &&
@@ -37,19 +47,6 @@ public partial class PortfolioController
                 .Where(project => project.ManagerID == managerId && project.EndDate < today)
                 .OrderBy(project => project.EndDate).ThenBy(project => project.ProjectCode).ToListAsync();
         }
-        var coverage = await active.GroupBy(_ => 1).Select(group => new
-        {
-            Total = group.Count(), Assessed = group.Count(project => project.LastRiskAssessmentAt != null),
-            LastRun = group.Max(project => project.LastRiskAssessmentAt)
-        }).SingleOrDefaultAsync();
-        ViewData["LastAssessment"] = coverage?.LastRun;
-        ViewData["AssessmentStatus"] = coverage switch
-        {
-            null => "No open projects",
-            { Assessed: 0 } => "Awaiting first assessment",
-            { Assessed: var assessed, Total: var total } when assessed < total => $"Assessed {assessed} of {total} open projects",
-            _ => "All open projects assessed"
-        };
         ViewData["LegacyRisks"] = legacy;
         var counts = await query.GroupBy(_ => 1).Select(group => new
         {
@@ -71,6 +68,7 @@ public partial class PortfolioController
         ViewData["Search"] = search;
         ViewData["Matrix"] = matrix;
         ViewData["RiskHistory"] = history;
+        ViewData["WeeklyRiskHistory"] = weekly;
         ViewData["CellLikelihood"] = cell ? likelihood : null;
         ViewData["CellImpact"] = cell ? impact : null;
         ViewData["Filters"] = new Dictionary<string, string?> {
@@ -89,12 +87,12 @@ public partial class PortfolioController
             query = query.Where(i => i.Status == RiskStatus.Open || i.Status == RiskStatus.Monitoring);
         if (cell)
             query = query.Where(i => i.Likelihood == likelihood && i.ImpactScore == impact);
-        var registerTotal = !history && !matrix ? await query.CountAsync() : 0;
+        var registerTotal = !history && !weekly && !matrix ? await query.CountAsync() : 0;
         var registerPage = Math.Clamp(page, 1, Math.Max(1,
             (int)Math.Ceiling((double)registerTotal / RiskRegister.RegisterPageSize)));
         var ordered = query.Include(risk => risk.Project).OrderBy(risk => risk.Status >= RiskStatus.Materialized)
             .ThenByDescending(risk => risk.Likelihood * risk.ImpactScore).ThenBy(risk => risk.DueDate).ThenBy(risk => risk.Id);
-        var rows = history ? [] : await (matrix ? ordered : ordered
+        var rows = history || weekly ? [] : await (matrix ? ordered : ordered
             .Skip((registerPage - 1) * RiskRegister.RegisterPageSize).Take(RiskRegister.RegisterPageSize)).ToListAsync();
         var noteProjects = projects.Where(p => (!projectId.HasValue || p.ProjectID == projectId) &&
             (string.IsNullOrWhiteSpace(formation) || p.Division == formation));
@@ -104,34 +102,92 @@ public partial class PortfolioController
             where update.Risks != null && update.Risks.Trim() != ""
             orderby update.UpdatedOn descending, update.Id descending
             select new WeeklyRiskNote(project.ProjectID, project.ProjectName, update.UpdatedOn, update.Risks!);
-        var historyTotal = history ? await weeklyNotes.CountAsync() : 0;
+        var historyQuery = from risk in query.Include(risk => risk.Project)
+                           join update in db.RiskUpdates.AsNoTracking() on risk.Id equals update.ProjectRiskId
+                           orderby update.PostedAt descending, update.Id descending
+                           select new { Risk = risk, update.PostedAt, update.Author, update.Note };
+        var historyTotal = history ? await historyQuery.CountAsync() : weekly ? await weeklyNotes.CountAsync() : 0;
         var lastPage = Math.Max(1, (int)Math.Ceiling((double)historyTotal / RiskRegister.HistoryPageSize));
         page = Math.Clamp(page, 1, lastPage);
-        var notes = await (history
+        var changes = history
+            ? await historyQuery.Skip((page - 1) * RiskRegister.HistoryPageSize).Take(RiskRegister.HistoryPageSize)
+                .Select(item => new { item.Risk.Id, item.Risk.ReportedAt, item.Risk.Title,
+                    item.Risk.Project.ProjectName, item.PostedAt, item.Author, item.Note }).ToListAsync()
+            : [];
+        var activity = changes.Select(item => new RiskHistoryEntry(item.Id, $"R-{item.ReportedAt:yyyy}-{item.Id:D3}",
+            item.Title, item.ProjectName, item.PostedAt, item.Author, item.Note)).ToList();
+        var notes = await (weekly
             ? weeklyNotes.Skip((page - 1) * RiskRegister.HistoryPageSize).Take(RiskRegister.HistoryPageSize)
             : weeklyNotes.Take(RiskRegister.WeeklyPreviewSize + 1)).ToListAsync();
-        return View(new RiskRegister(rows, notes, counts?.Total ?? 0, counts?.High ?? 0,
+        return View(new RiskRegister(rows, notes, activity, counts?.Total ?? 0, counts?.High ?? 0,
             counts?.Medium ?? 0, counts?.Low ?? 0, page, historyTotal, registerPage, registerTotal));
     }
 
 
     [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
-    public async Task<IActionResult> AssessRisks([FromServices] RiskAssessment assessment, int? projectId, string? formation,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> RecordRiskReview(int projectId)
     {
-        var scope = access.For(User);
-        if (projectId is int id) scope = scope.Where(project => project.ProjectID == id);
-        if (!string.IsNullOrWhiteSpace(formation)) scope = scope.Where(project => project.Division == formation);
-        try
+        if (!User.IsInRole(Role.Manager) || IssueReporterId is not int accountId) return Forbid();
+        var updated = await access.ReportingProjects(User)
+            .Where(project => project.ProjectID == projectId && project.ManagerID == accountId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(project => project.LastRiskAssessmentAt, (DateTime?)DateTime.UtcNow));
+        if (updated == 0) return NotFound();
+        TempData["Notice"] = "Risk review recorded.";
+        return RedirectToAction(nameof(Risks), new { projectId });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> CreateRisk(int? projectId, int? taskId, int? milestoneId)
+    {
+        if (projectId is null) return await ChooseReportingProject(nameof(CreateRisk));
+        if (IssueReporterId is not int accountId) return Forbid();
+        var project = await access.ReportingProjects(User).AsNoTracking().SingleOrDefaultAsync(item => item.ProjectID == projectId);
+        if (project is null) return NotFound();
+        await ValidateReportingWork(project.ProjectID, accountId, taskId, milestoneId);
+        if (!ModelState.IsValid) return NotFound();
+        return await ShowRiskEntry(project, accountId, new RiskEntryForm { TaskId = taskId, MilestoneId = milestoneId });
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> CreateRisk(int projectId, RiskEntryForm form)
+    {
+        if (IssueReporterId is not int accountId) return Forbid();
+        var project = await access.ReportingProjects(User).AsNoTracking().SingleOrDefaultAsync(item => item.ProjectID == projectId);
+        if (project is null) return NotFound();
+        if (form.Kind is not { } kind || !RiskEntryForm.Categories.Contains(kind))
+            ModelState.AddModelError(nameof(form.Kind), "Choose a risk category.");
+        await ValidateReportingWork(projectId, accountId, form.TaskId, form.MilestoneId);
+        var owner = form.OwnerId.HasValue
+            ? await RiskOwners(project).SingleOrDefaultAsync(user => user.Id == form.OwnerId)
+            : null;
+        if (form.OwnerId.HasValue && owner is null)
+            ModelState.AddModelError(nameof(form.OwnerId), "Choose an owner from this project's formation.");
+        if (!ModelState.IsValid) return await ShowRiskEntry(project, accountId, form);
+
+        var now = DateTime.UtcNow;
+        var risk = new ProjectRisk
         {
-            var total = await assessment.RunAsync(scope, cancellationToken);
-            TempData["Notice"] = $"Assessment complete. {total:N0} risk condition(s) detected.";
-        }
-        catch (Exception error) when (error is DbUpdateConcurrencyException or SqlException { Number: 50000 })
-        {
-            TempData["Error"] = "The assessment could not finish because another update was in progress. Refresh the assessment to retry.";
-        }
-        return RedirectToAction(nameof(Risks), new { projectId, formation });
+            ProjectId = projectId, Title = form.Title.Trim(), Description = form.Description.Trim(),
+            SourceTaskId = form.TaskId, SourceMilestoneId = form.MilestoneId,
+            SourceRecordId = form.TaskId ?? form.MilestoneId, Kind = form.Kind,
+            OwnerId = owner?.Id, Owner = owner?.DisplayName ?? "", ActionPlan = form.ActionPlan?.Trim(),
+            Likelihood = form.Likelihood!.Value, ImpactScore = form.ImpactScore!.Value,
+            DueDate = form.DueDate!.Value.ToDateTime(TimeOnly.MinValue), ReportedAt = now,
+            Status = RiskStatus.Open, SourceModule = "Manual"
+        };
+        risk.History.Add(new RiskUpdate { PostedAt = now, Author = User.Identity?.Name ?? "PMIS", Note = "Risk recorded." });
+        db.ProjectRisks.Add(risk);
+        await db.SaveChangesAsync();
+        TempData["Notice"] = "Risk recorded.";
+        return RedirectToAction(nameof(EditRisk), new { id = risk.Id });
+    }
+
+    private async Task<IActionResult> ShowRiskEntry(Project project, int accountId, RiskEntryForm form)
+    {
+        ViewData["Project"] = project;
+        await LoadReportingWork(project.ProjectID, accountId);
+        await LoadRiskOwners(project);
+        return View("CreateRisk", form);
     }
 
     [HttpGet]
@@ -144,7 +200,7 @@ public partial class PortfolioController
         return await RiskReview(risk, new RiskReviewForm
         {
             OwnerId = risk.OwnerId, ActionPlan = risk.ActionPlan, Disposition = risk.Disposition,
-            Version = risk.Version
+            Status = risk.Status, LinkedIssueId = risk.LinkedIssueId, Version = risk.Version
         });
     }
 
@@ -156,6 +212,13 @@ public partial class PortfolioController
         if (!CanReviewRisk(risk)) return Forbid();
         if (risk.Version != form.Version)
             return Conflict("This risk changed. Reopen it from the register before saving.");
+        if (risk.SignalKey == null && form.Status is (RiskStatus.Closed or RiskStatus.Materialized) &&
+            string.IsNullOrWhiteSpace(form.Comment))
+            ModelState.AddModelError(nameof(form.Comment), "Enter a reason for this status change.");
+        if (form.LinkedIssueId is int issueId &&
+            (risk.SignalKey != null || form.Status != RiskStatus.Materialized ||
+            !await db.ProjectIssues.AnyAsync(issue => issue.Id == issueId && issue.ProjectId == risk.ProjectId)))
+            ModelState.AddModelError(nameof(form.LinkedIssueId), "Choose an issue from this project when marking the risk Materialized.");
 
         User? owner = null;
         if (form.OwnerId is int ownerId)
@@ -175,7 +238,12 @@ public partial class PortfolioController
         risk.Disposition = form.Disposition;
         risk.Version = Guid.NewGuid();
         var comment = form.Comment?.Trim();
-        var summary = $"{risk.DispositionLabel}. Owner: {(owner is null ? "Unassigned" : risk.Owner)}.";
+        if (risk.SignalKey == null && form.Status.HasValue)
+        {
+            risk.Status = form.Status.Value;
+            risk.LinkedIssueId = form.LinkedIssueId;
+        }
+        var summary = $"{risk.StatusLabel}. {risk.DispositionLabel}. Owner: {(owner is null ? "Unassigned" : risk.Owner)}.";
         db.RiskUpdates.Add(new RiskUpdate
         {
             ProjectRiskId = risk.Id, PostedAt = DateTime.UtcNow, Author = User.Identity?.Name ?? "PMIS",
@@ -188,7 +256,7 @@ public partial class PortfolioController
     }
 
     private bool CanReviewRisk(ProjectRisk risk) =>
-        risk.SignalKey != null && risk.IsOpen &&
+        risk.SignalKey == null && risk.IsOpen && risk.Project.ProjectStatus is not ("Completed" or Project.CancelledStatus) &&
         (User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer) ||
          (User.IsInRole(Role.Manager) &&
           int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var accountId) &&
@@ -204,9 +272,18 @@ public partial class PortfolioController
         ViewData["Risk"] = risk;
         if (canReview)
         {
-            var owners = await RiskOwners(risk.Project).OrderBy(user => user.FullName ?? user.UserName).ToListAsync();
-            ViewData["Owners"] = owners.Select(user => new SelectListItem(user.AssignmentLabel, user.Id.ToString())).ToArray();
+            await LoadRiskOwners(risk.Project);
+            if (risk.SignalKey == null)
+                ViewData["RelatedIssues"] = new SelectList(await db.ProjectIssues.AsNoTracking()
+                    .Where(issue => issue.ProjectId == risk.ProjectId).OrderBy(issue => issue.Title).ToListAsync(),
+                    nameof(ProjectIssue.Id), nameof(ProjectIssue.Title));
         }
         return View("EditRisk", form);
+    }
+
+    private async Task LoadRiskOwners(Project project)
+    {
+        var owners = await RiskOwners(project).OrderBy(user => user.FullName ?? user.UserName).ToListAsync();
+        ViewData["Owners"] = owners.Select(user => new SelectListItem(user.AssignmentLabel, user.Id.ToString())).ToArray();
     }
 }

@@ -6,7 +6,9 @@ public enum ProjectDecisionKind
 {
     [Display(Name = "Change request")] Change,
     [Display(Name = "Closeout")] Closeout,
-    [Display(Name = "Schedule extension")] Extension
+    [Display(Name = "Schedule extension")] Extension,
+    [Display(Name = "Project deferral")] Deferral,
+    [Display(Name = "Project cancellation")] Cancellation
 }
 
 public class ProjectDecision
@@ -35,6 +37,8 @@ public class ProjectDecision
     {
         ProjectDecisionKind.Change => "Change request",
         ProjectDecisionKind.Extension => "Schedule extension",
+        ProjectDecisionKind.Deferral => "Project deferral",
+        ProjectDecisionKind.Cancellation => "Project cancellation",
         _ => "Closeout"
     };
 }

@@ -7,6 +7,8 @@ public enum IssueStatus { Open, InProgress, Resolved, Closed }
 
 public class IssueForm
 {
+    [Display(Name = "Related task")] public int? TaskId { get; set; }
+    [Display(Name = "Related milestone")] public int? MilestoneId { get; set; }
     [Range(1, int.MaxValue), Display(Name = "Project")]
     public int ProjectId { get; set; }
 
@@ -44,6 +46,8 @@ public class ProjectIssue
 {
     public int Id { get; set; }
     public int? ReportedById { get; set; }
+    public int? SourceTaskId { get; set; }
+    public int? SourceMilestoneId { get; set; }
     public int ProjectId { get; set; }
     public Project Project { get; set; } = null!;
     [MaxLength(200)] public string Title { get; set; } = "";

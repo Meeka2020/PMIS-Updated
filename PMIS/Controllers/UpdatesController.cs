@@ -107,7 +107,7 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
 
     private async Task LoadRegisters(int projectId)
     {
-        ViewData["ActiveRisks"] = await db.ProjectRisks.AsNoTracking().Where(risk => risk.ProjectId == projectId &&
+        ViewData["ActiveRisks"] = await db.ProjectRisks.AsNoTracking().Where(risk => risk.ProjectId == projectId && risk.SignalKey == null &&
             (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring))
             .OrderByDescending(risk => risk.Likelihood * risk.ImpactScore).ThenBy(risk => risk.DueDate).ThenBy(risk => risk.Id)
             .ToListAsync();

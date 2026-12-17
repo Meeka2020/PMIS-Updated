@@ -62,4 +62,10 @@ IF COL_LENGTH(N'dbo.ProjectIssues', N'DeletedAt') IS NULL
 IF COL_LENGTH(N'dbo.ProjectIssues', N'DeletedById') IS NULL
     ALTER TABLE dbo.ProjectIssues ADD DeletedById int NULL;
 
+IF COL_LENGTH(N'dbo.ProjectIssues', N'SourceTaskId') IS NULL
+    ALTER TABLE dbo.ProjectIssues ADD SourceTaskId int NULL;
+
+IF COL_LENGTH(N'dbo.ProjectIssues', N'SourceMilestoneId') IS NULL
+    ALTER TABLE dbo.ProjectIssues ADD SourceMilestoneId int NULL;
+
 COMMIT TRANSACTION;

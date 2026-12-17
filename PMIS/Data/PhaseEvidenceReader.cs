@@ -42,7 +42,7 @@ public static class PhaseEvidenceReader
             .OrderBy(request => request.Id).Select(request => new PhaseEvidenceResource(
                 request.Resource.Name, request.Quantity, request.Status, request.AllocationType)).ToListAsync();
         var inputs = await db.RiskInputs.AsNoTracking().SingleOrDefaultAsync(input => input.ProjectId == projectId);
-        var projectRisks = await db.ProjectRisks.AsNoTracking().Where(risk => risk.ProjectId == projectId)
+        var projectRisks = await db.ProjectRisks.AsNoTracking().Where(risk => risk.ProjectId == projectId && risk.SignalKey == null)
             .OrderBy(risk => risk.Id).ToListAsync();
         var projectIssues = await db.ProjectIssues.AsNoTracking().Where(issue => issue.ProjectId == projectId)
             .OrderBy(issue => issue.Id).ToListAsync();

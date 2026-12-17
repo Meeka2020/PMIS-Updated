@@ -82,7 +82,8 @@ else
                                 <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@task.ProjectId"
                                    class="btn btn-outline-primary" aria-label="Request resources for @task.Subject" title="Request resources"><i class="bi bi-cart3" aria-hidden="true"></i></a>
                             }
-                            @if (task.Status != ProjectTask.CancelledStatus && (canDelete || task.AssignedUserIds.Any(id => accountId == id.ToString())))
+                            @if (task.Status != ProjectTask.CancelledStatus && task.Project?.ProjectStatus != Project.DeferredStatus &&
+                                (canDelete || task.AssignedUserIds.Any(id => accountId == id.ToString())))
                             {
                                 <a asp-action="Edit" asp-route-id="@task.Id" asp-route-fromList="true" class="btn btn-outline-secondary" aria-label="Edit @task.Subject" title="Edit task"><i class="bi bi-pencil-square" aria-hidden="true"></i></a>
                             }
@@ -90,7 +91,7 @@ else
                             {
                                 <a asp-action="Details" asp-route-id="@task.Id" class="btn btn-outline-secondary">Open task</a>
                             }
-                            @if (canDelete && task.Project?.ProjectStatus is not ("Completed" or Project.CancelledStatus))
+                            @if (canDelete && task.Project?.ProjectStatus is not ("Completed" or Project.CancelledStatus or Project.DeferredStatus))
                             {
                                 <partial name="_TaskActions" model='(task, "list")' />
                             }

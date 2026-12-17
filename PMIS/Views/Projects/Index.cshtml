@@ -79,9 +79,16 @@
                         </div></td>
                         <td role="cell"><span class="mobile-label" aria-hidden="true">Health status</span><span class="status-badge" data-status="@healthStatus">@PortfolioDisplay.Health(healthStatus)</span></td>
                         <td role="cell" class="progress-cell"><span class="mobile-label" aria-hidden="true">Progress</span>
-                            <strong>@item.TaskProgress.ToString("0.##")%</strong>
-                            <progress aria-label="@project.ProjectName progress" max="100" value="@item.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress>
-                            <small class="record-code">@(item.TaskCount == 0 ? "No tasks yet" : $"{item.CompletedTasks} of {item.TaskCount} tasks done")</small>
+                            @if (project.ProjectStatus == ProjectCharter.Draft)
+                            {
+                                <span class="record-code">Awaiting charter approval</span>
+                            }
+                            else
+                            {
+                                <strong>@item.TaskProgress.ToString("0.##")%</strong>
+                                <progress aria-label="@project.ProjectName progress" max="100" value="@item.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress>
+                                <small class="record-code">@(item.TaskCount == 0 ? "No tasks yet" : $"{item.CompletedTasks} of {item.TaskCount} tasks done")</small>
+                            }
                         </td>
                         <td role="cell"><span class="mobile-label" aria-hidden="true">Risks / On hold</span>
                             <strong>@item.OnHoldTasks @(item.OnHoldTasks == 1 ? "task" : "tasks") on hold</strong>

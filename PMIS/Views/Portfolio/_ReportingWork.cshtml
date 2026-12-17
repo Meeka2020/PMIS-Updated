@@ -1,0 +1,19 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
+@{
+    var tasks = (IEnumerable<SelectListItem>)ViewData["ReportingTasks"]!;
+    var milestones = (IEnumerable<SelectListItem>)ViewData["ReportingMilestones"]!;
+    var taskId = ViewData.ModelExplorer.GetExplorerForProperty("TaskId").Model;
+    var milestoneId = ViewData.ModelExplorer.GetExplorerForProperty("MilestoneId").Model;
+}
+<div class="field-pair mb-3">
+    <div>
+        <label for="TaskId" class="form-label">Related task</label>
+        @Html.DropDownList("TaskId", new SelectList(tasks, "Value", "Text", taskId), "No specific task", new { @class = "form-select" })
+        @Html.ValidationMessage("TaskId", null, new { @class = "text-danger" })
+    </div>
+    <div>
+        <label for="MilestoneId" class="form-label">Related milestone</label>
+        @Html.DropDownList("MilestoneId", new SelectList(milestones, "Value", "Text", milestoneId), "No specific milestone", new { @class = "form-select" })
+        @Html.ValidationMessage("MilestoneId", null, new { @class = "text-danger" })
+    </div>
+</div>

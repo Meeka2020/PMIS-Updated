@@ -26,6 +26,7 @@ public class ProjectRisk
     public RiskStatus Status { get; set; }
     public int? LinkedIssueId { get; set; }
     public int? SourceTaskId { get; set; }
+    public int? SourceMilestoneId { get; set; }
     public RiskKind? Kind { get; set; }
     [MaxLength(80)] public string? SourceModule { get; set; }
     public int? SourceRecordId { get; set; }
@@ -58,8 +59,12 @@ public class RiskUpdate
 
 public record WeeklyRiskNote(int ProjectId, string ProjectName, DateTime UpdatedOn, string Risks);
 
+public record RiskHistoryEntry(int RiskId, string Reference, string Title, string ProjectName,
+    DateTime PostedAt, string Author, string Note);
+
 public record RiskRegister(IReadOnlyList<ProjectRisk> Rows, IReadOnlyList<WeeklyRiskNote> WeeklyNotes,
-    int Total, int High, int Medium, int Low, int HistoryPage, int HistoryTotal, int RegisterPage, int RegisterTotal)
+    IReadOnlyList<RiskHistoryEntry> History, int Total, int High, int Medium, int Low,
+    int HistoryPage, int HistoryTotal, int RegisterPage, int RegisterTotal)
 {
     public const int WeeklyPreviewSize = 5;
     public const int HistoryPageSize = 6;

@@ -153,14 +153,17 @@
                 <div class="input-group"><span class="input-group-text">J$</span><input asp-for="Budget" aria-describedby="Budget-error" class="form-control" placeholder="Enter budget amount" /></div>
                 <span asp-validation-for="Budget" id="Budget-error" class="text-danger"></span>
             </div>
-            <div class="mb-3">
-                <label for="project-task-progress" class="form-label">Task progress</label>
-                <div class="project-progress-control">
-                    <progress id="project-task-progress" max="100" value="@Model.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-describedby="project-task-progress-help"></progress>
-                    <span>@Model.TaskProgress.ToString("0.##")%</span>
+            @if (!isDraft)
+            {
+                <div class="mb-3">
+                    <label for="project-task-progress" class="form-label">Task progress</label>
+                    <div class="project-progress-control">
+                        <progress id="project-task-progress" max="100" value="@Model.TaskProgress.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-describedby="project-task-progress-help"></progress>
+                        <span>@Model.TaskProgress.ToString("0.##")%</span>
+                    </div>
+                    <small id="project-task-progress-help" class="field-note">Updates when assigned users complete or reopen tasks.</small>
                 </div>
-                <small id="project-task-progress-help" class="field-note">Updates when assigned users complete or reopen tasks.</small>
-            </div>
+            }
             <div class="mb-3">
                 <label asp-for="ProjectStatus" class="form-label">
                     @Html.DisplayNameFor(model => model.ProjectStatus)
@@ -173,7 +176,7 @@
                 }
                 else
                 {
-                    <select asp-for="ProjectStatus" aria-describedby="@(scheduleOverdue ? "ProjectStatus-error project-schedule-health" : "ProjectStatus-error")" asp-items='new SelectList(Project.Statuses.Where(status => status != ProjectCharter.Draft))' class="form-select"><option value="">Choose a status</option></select>
+                    <select asp-for="ProjectStatus" aria-describedby="@(scheduleOverdue ? "ProjectStatus-error project-schedule-health" : "ProjectStatus-error")" asp-items='new SelectList(Project.Statuses.Where(status => status != ProjectCharter.Draft && (status != Project.DeferredStatus || Model.ProjectStatus == Project.DeferredStatus)))' class="form-select"><option value="">Choose a status</option></select>
                     <span asp-validation-for="ProjectStatus" id="ProjectStatus-error" class="text-danger"></span>
                     @if (scheduleOverdue)
                     {

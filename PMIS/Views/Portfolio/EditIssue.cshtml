@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Mvc.Rendering
 @{
     var issue = ViewData["Issue"] as ProjectIssue;
+    var canEdit = ViewData["CanEditIssue"] is true;
     ViewData["Title"] = issue is null ? "Report Issue" : "Update Issue";
     var statuses = Html.GetEnumSelectList<IssueStatus>().ToList();
     statuses.Single(item => item.Value == ((int)IssueStatus.InProgress).ToString()).Text = "In progress";
@@ -18,9 +19,10 @@
 <form method="post" asp-action="EditIssue" asp-route-id="@issue?.Id" class="record-editor issue-editor @(issue is null ? "issue-editor-new" : null)" data-validate>
     <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
     <input asp-for="Version" type="hidden" />
+    <input asp-for="ProjectId" type="hidden" />
     <div class="record-edit-grid">
         <div class="record-edit-main">
-    <fieldset class="record-edit-card">
+    <fieldset class="record-edit-card" disabled="@(!canEdit)">
         <legend>Issue details</legend>
         <div class="record-edit-fields"><div class="row g-3">
         @if (issue is not null)
@@ -31,18 +33,40 @@
             </dl>
         }
         <div class="col-md-6">
-            <label asp-for="ProjectId" class="form-label"></label>
-            @if (issue is not null) { <input type="hidden" name="ProjectId" value="@issue.ProjectId" /> }
-            <select asp-for="ProjectId" asp-items='(SelectList)ViewData["Projects"]!' class="form-select" disabled="@(issue is not null)"><option value="">Choose a project</option></select>
+            <div class="form-label">Project</div>
+            <span>@ViewData["IssueProjectName"]</span>
             <span asp-validation-for="ProjectId" class="text-danger"></span>
         </div>
+        @if (issue is null)
+        {
+            <p class="col-12 field-note">Describe a problem that has already happened, such as an overdue task or missed milestone.
+                <a asp-action="CreateRisk" asp-route-projectId="@Model.ProjectId">Record a risk</a> for a problem that might happen.</p>
+            <div class="col-12"><partial name="_ReportingWork" /></div>
+        }
+        else if (issue.SourceTaskId.HasValue || issue.SourceMilestoneId.HasValue)
+        {
+            <div class="col-12">
+                @if (issue.SourceTaskId is int taskId)
+                {
+                    <a asp-controller="Tasks" asp-action="Details" asp-route-id="@taskId">Task #@taskId</a>
+                }
+                @if (issue.SourceMilestoneId is int milestoneId)
+                {
+                    <a asp-controller="Projects" asp-action="Details" asp-route-id="@issue.ProjectId" asp-route-view="milestones"
+                       asp-route-milestoneId="@milestoneId" asp-fragment="@($"milestone-{milestoneId}")">Milestone #@milestoneId</a>
+                }
+            </div>
+        }
         <div class="col-md-6"><label asp-for="Title" class="form-label"></label><input asp-for="Title" class="form-control" /><span asp-validation-for="Title" class="text-danger"></span></div>
         <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="@(issue is null ? 5 : 3)"></textarea><span asp-validation-for="Description" class="text-danger"></span></div>
         <div class="col-md-6"><label asp-for="Severity" class="form-label"></label><select asp-for="Severity" asp-items="Html.GetEnumSelectList<IssueSeverity>()" class="form-select"></select><span asp-validation-for="Severity" class="text-danger"></span></div>
-        <div class="col-md-6"><label asp-for="Status" class="form-label"></label><select asp-for="Status" asp-items="statuses" class="form-select"></select><span asp-validation-for="Status" class="text-danger"></span></div>
+        @if (issue is not null)
+        {
+            <div class="col-md-6"><label asp-for="Status" class="form-label"></label><select asp-for="Status" asp-items="statuses" class="form-select"></select><span asp-validation-for="Status" class="text-danger"></span></div>
+        }
         </div></div>
     </fieldset>
-    <fieldset class="record-edit-card">
+    <fieldset class="record-edit-card" disabled="@(!canEdit)">
         <legend>Resolution and follow-up</legend>
         <div class="record-edit-fields"><div class="row g-3">
         <div class="col-12">
@@ -80,7 +104,10 @@
     </div>
     <div class="editor-actions record-edit-actions">
         <a asp-action="Issues" class="btn btn-outline-secondary">Cancel</a>
-        <button class="btn btn-primary" type="submit">@(issue is null ? "Report issue" : "Save issue")</button>
+        @if (canEdit)
+        {
+            <button class="btn btn-primary" type="submit">@(issue is null ? "Report issue" : "Save issue")</button>
+        }
     </div>
 </form>
 </div>

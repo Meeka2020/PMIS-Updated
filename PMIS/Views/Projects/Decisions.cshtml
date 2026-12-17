@@ -63,10 +63,15 @@
             <label class="form-label" for="kind">Submission type</label>
             <select class="form-select mb-3" id="kind" name="kind" required>
                 <option value="">Choose a type</option>
-                <option value="@ProjectDecisionKind.Change">Change request</option>
-                <option value="@ProjectDecisionKind.Closeout" disabled="@(!project.AllTasksCompleted)">Closeout</option>
+                @if (project.ProjectStatus != Project.DeferredStatus)
+                {
+                    <option value="@ProjectDecisionKind.Change">Change request</option>
+                    <option value="@ProjectDecisionKind.Closeout" disabled="@(!project.AllTasksCompleted)">Closeout</option>
+                    <option value="@ProjectDecisionKind.Deferral">Defer project</option>
+                }
+                <option value="@ProjectDecisionKind.Cancellation">Cancel project</option>
             </select>
-            @if (!project.AllTasksCompleted) { <p class="field-note">Closeout becomes available when every project task is completed.</p> }
+            @if (project.ProjectStatus != Project.DeferredStatus && !project.AllTasksCompleted) { <p class="field-note">Closeout becomes available when every project task is completed.</p> }
             <label class="form-label" for="evidence">Details or evidence</label>
             <textarea class="form-control mb-3" id="evidence" name="evidence" rows="4" maxlength="4000" required></textarea>
             <button class="btn btn-primary" type="submit">Submit to sponsor</button>
@@ -94,16 +99,20 @@
                 <p class="mb-0"><strong>Decision reason</strong> · @decidedAt.ToString("dd MMM yyyy HH:mm") UTC</p>
                 <p class="task-notes mb-0">@request.DecisionReason</p>
             }
-            @if (Model.CanDecide && request.Status == ProjectDecision.Submitted)
+            @if (Model.CanDecide && request.Status == ProjectDecision.Submitted &&
+                (project.ProjectStatus != Project.DeferredStatus || request.Kind == ProjectDecisionKind.Cancellation))
             {
                 <form asp-action="RecordProjectDecision" asp-route-id="@request.Id" method="post">
                     <input type="hidden" name="version" value="@request.Version" />
                     <label class="form-label" for="reason-@request.Id">Decision reason</label>
                     <textarea class="form-control mb-2" id="reason-@request.Id" name="reason" rows="2" maxlength="1000" required></textarea>
-                    <button type="submit" name="decision" value="@ProjectDecision.Approved" class="btn btn-primary"
-                            disabled="@(request.Kind == ProjectDecisionKind.Closeout && !project.AllTasksCompleted)">@(request.Kind switch { ProjectDecisionKind.Change => "Approve change", ProjectDecisionKind.Extension => "Approve proposed date", _ => "Approve closeout" })</button>
-                    <button type="submit" name="decision" value="@ProjectDecision.Rejected" class="btn btn-outline-danger">@(request.Kind switch { ProjectDecisionKind.Change => "Reject change", ProjectDecisionKind.Extension => "Reject proposed date", _ => "Return closeout for rework" })</button>
-                    @if (request.Kind == ProjectDecisionKind.Extension)
+                    @if (request.Kind != ProjectDecisionKind.Cancellation)
+                    {
+                        <button type="submit" name="decision" value="@ProjectDecision.Approved" class="btn btn-primary"
+                                disabled="@(request.Kind == ProjectDecisionKind.Closeout && !project.AllTasksCompleted)">@(request.Kind switch { ProjectDecisionKind.Change => "Approve change", ProjectDecisionKind.Extension => "Approve proposed date", ProjectDecisionKind.Deferral => "Approve deferral", _ => "Approve closeout" })</button>
+                    }
+                    <button type="submit" name="decision" value="@ProjectDecision.Rejected" class="btn btn-outline-danger">@(request.Kind switch { ProjectDecisionKind.Change => "Reject change", ProjectDecisionKind.Extension => "Reject proposed date", ProjectDecisionKind.Deferral => "Reject deferral", ProjectDecisionKind.Cancellation => "Reject cancellation", _ => "Return closeout for rework" })</button>
+                    @if (request.Kind is ProjectDecisionKind.Extension or ProjectDecisionKind.Cancellation)
                     {
                         <button type="submit" name="decision" value="@ProjectDecision.Cancelled" class="btn btn-danger"
                                 onclick="return confirm('Cancel the project, all its tasks, and its resource allocations?');">Cancel project</button>

@@ -11,10 +11,9 @@
     var filters = (Dictionary<string, string>)ViewData["Filters"]!;
     var cellCounts = Model.Rows.ToLookup(risk => (risk.Likelihood, risk.ImpactScore));
     var history = ViewData["RiskHistory"] is true;
+    var weekly = ViewData["WeeklyRiskHistory"] is true;
     var legacy = ViewData["LegacyRisks"] is true;
-    var register = !matrix && !history && !legacy;
-    var lastAssessment = ViewData["LastAssessment"] as DateTime?;
-    var canAssess = Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    var register = !matrix && !history && !weekly && !legacy;
     var projects = (SelectList)ViewData["Projects"]!;
     var selectedProject = projects.SelectedValue;
     var registerRoutes = new Dictionary<string, string>(filters);
@@ -26,23 +25,21 @@
     }
 }
 <header class="page-heading">
-    <div><h1>Risks</h1><p>Review risks detected from project data and track mitigation.</p></div>
-    @if (canAssess)
+    <div><h1>Risks</h1><p>Record events that might happen and affect a project. Use Issues for problems that have already happened.</p></div>
+    <div class="d-flex flex-wrap gap-2">
+    @if (ViewData["CanRecordRisk"] is true)
     {
-        <form asp-action="AssessRisks" method="post">
+        <a asp-action="CreateRisk" asp-route-projectId="@selectedProject" class="btn btn-primary">Record risk</a>
+    }
+    @if (ViewData["CanRecordRiskReview"] is true)
+    {
+        <form asp-action="RecordRiskReview" method="post">
             <input type="hidden" name="projectId" value="@selectedProject" />
-            <input type="hidden" name="formation" value="@filters.GetValueOrDefault("formation")" />
-            <button class="btn btn-primary">@(lastAssessment.HasValue ? "Refresh assessment" : "Generate risks")</button>
+            <button class="btn btn-outline-primary">Record completed review</button>
         </form>
     }
+    </div>
 </header>
-<section class="panel p-3 mb-3" aria-label="Risk assessment status">
-    <dl class="row mb-0">
-        <dt class="col-sm-3">Risk assessment status</dt><dd class="col-sm-9">@ViewData["AssessmentStatus"]</dd>
-        <dt class="col-sm-3">Last assessment run</dt>
-        <dd class="col-sm-9 mb-0">@(lastAssessment.HasValue ? $"{lastAssessment:dd MMM yyyy HH:mm} UTC" : "Awaiting assessment")</dd>
-    </dl>
-</section>
 <div class="row g-3 mb-3">
     @foreach (var (label, count, tone, icon) in summary)
     {
@@ -75,6 +72,7 @@
     <form method="get" class="row g-2 p-3 align-items-end">
         @if (matrix) { <input type="hidden" name="view" value="matrix" /> }
         @if (history) { <input type="hidden" name="view" value="history" /> }
+        @if (weekly) { <input type="hidden" name="view" value="weekly" /> }
         @if (legacy) { <input type="hidden" name="view" value="legacy" /> }
         @if (registerRoutes.TryGetValue("likelihood", out var selectedCellLikelihood))
         {
@@ -83,7 +81,7 @@
         }
         <div class="col-sm"><label for="projectId" class="form-label">Project</label><select id="projectId" name="projectId" asp-items='(SelectList)ViewData["Projects"]!' class="form-select"><option value="">All projects</option></select></div>
         <div class="col-sm"><label for="formation" class="form-label">Formation</label><select id="formation" name="formation" asp-items='(SelectList)ViewData["Formations"]!' class="form-select" data-formation-search><option value="">All formations</option></select></div>
-        @if (!history)
+        @if (!weekly)
         {
         <div class="col-sm">
             <label for="priority" class="form-label">Priority</label>
@@ -100,34 +98,65 @@
         <div class="col-sm"><label for="owner" class="form-label">Owner</label><select id="owner" name="owner" asp-items='(SelectList)ViewData["Owners"]!' class="form-select"><option value="">All owners</option></select></div>
         <div class="col-sm"><label for="search" class="form-label">Search risks</label><input type="search" id="search" name="search" value="@ViewData["Search"]" class="form-control" placeholder="Title or project" /></div>
         }
-        <div class="col-sm-auto"><button class="btn btn-outline-primary">Apply filters</button> <a asp-action="Risks" asp-route-view="@(history ? "history" : legacy ? "legacy" : matrix ? "matrix" : null)" class="btn btn-outline-secondary">Clear</a></div>
+        <div class="col-sm-auto"><button class="btn btn-outline-primary">Apply filters</button> <a asp-action="Risks" asp-route-projectId="@(matrix ? selectedProject : null)" asp-route-view="@(history ? "history" : weekly ? "weekly" : legacy ? "legacy" : matrix ? "matrix" : null)" class="btn btn-outline-secondary">Clear</a></div>
     </form>
     <nav class="nav nav-tabs px-3" aria-label="Risk views">
         <a asp-action="Risks" asp-all-route-data="filters" class="nav-link @(register ? "active" : "")" aria-current="@(register ? "page" : null)">Risk register</a>
-        <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="matrix" class="nav-link @(matrix ? "active" : "")" aria-current="@(matrix ? "page" : null)">Risk matrix</a>
+        @if (selectedProject is not null)
+        {
+            <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="matrix" class="nav-link @(matrix ? "active" : "")" aria-current="@(matrix ? "page" : null)">Project risk matrix</a>
+        }
         <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="history" class="nav-link @(history ? "active" : "")" aria-current="@(history ? "page" : null)">Risk history</a>
         <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="legacy" class="nav-link @(legacy ? "active" : "")" aria-current="@(legacy ? "page" : null)">Legacy risks</a>
     </nav>
-    @if (history)
+    @if (legacy)
     {
-        @if (Model.WeeklyNotes.Count == 0)
+        <p class="field-note px-3 pt-3">Includes historical system-generated entries. Record current risks and issues through the reporting forms.</p>
+    }
+    @if (history || weekly)
+    {
+        var historyView = weekly ? "weekly" : "history";
+        var entryCount = weekly ? Model.WeeklyNotes.Count : Model.History.Count;
+        @if (entryCount == 0)
         {
-            <p class="panel-empty">No weekly risk notes match these filters.</p>
+            <p class="panel-empty">@(weekly ? "No weekly risk notes match these filters." : "No risk activity matches these filters.")</p>
         }
         else
         {
             var first = (Model.HistoryPage - 1) * RiskRegister.HistoryPageSize + 1;
-            var last = first + Model.WeeklyNotes.Count - 1;
-            <partial name="_WeeklyRiskNotes" model="Model.WeeklyNotes" />
+            var last = first + entryCount - 1;
+            @if (weekly)
+            {
+                <partial name="_WeeklyRiskNotes" model="Model.WeeklyNotes" />
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table mb-0">
+                        <thead><tr><th scope="col">Risk ID</th><th scope="col">Risk name</th><th scope="col">Project</th><th scope="col">Date (UTC)</th><th scope="col">Recorded by</th><th scope="col">Activity</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in Model.History)
+                        {
+                            <tr>
+                                <td><a asp-action="EditRisk" asp-route-id="@item.RiskId">@item.Reference</a></td>
+                                <td>@item.Title</td><td>@item.ProjectName</td>
+                                <td>@item.PostedAt.ToString("dd MMM yyyy HH:mm")</td><td>@item.Author</td>
+                                <td class="text-break">@item.Note</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
             <footer class="table-footer task-directory-footer">
-                <span>Showing @first to @last of @Model.HistoryTotal @(Model.HistoryTotal == 1 ? "risk note" : "risk notes")</span>
+                <span>Showing @first to @last of @Model.HistoryTotal</span>
                 @if (Model.HistoryPageCount > 1)
                 {
                     <nav class="task-pagination" aria-label="Risk history pages">
                         @if (Model.HistoryPage > 1)
                         {
                             <a class="btn btn-outline-secondary" asp-action="Risks" asp-all-route-data="filters"
-                               asp-route-view="history" asp-route-page="@(Model.HistoryPage - 1)" aria-label="Previous page">
+                               asp-route-view="@historyView" asp-route-page="@(Model.HistoryPage - 1)" aria-label="Previous page">
                                 <i class="bi bi-chevron-left" aria-hidden="true"></i>
                             </a>
                         }
@@ -140,13 +169,13 @@
                             else
                             {
                                 <a class="btn btn-outline-secondary" asp-action="Risks" asp-all-route-data="filters"
-                                   asp-route-view="history" asp-route-page="@number" aria-label="Page @number">@number</a>
+                                   asp-route-view="@historyView" asp-route-page="@number" aria-label="Page @number">@number</a>
                             }
                         }
                         @if (Model.HistoryPage < Model.HistoryPageCount)
                         {
                             <a class="btn btn-outline-secondary" asp-action="Risks" asp-all-route-data="filters"
-                               asp-route-view="history" asp-route-page="@(Model.HistoryPage + 1)" aria-label="Next page">
+                               asp-route-view="@historyView" asp-route-page="@(Model.HistoryPage + 1)" aria-label="Next page">
                                 <i class="bi bi-chevron-right" aria-hidden="true"></i>
                             </a>
                         }
@@ -207,7 +236,12 @@
                             <td>@risk.Reference</td>
                             <td>
                                 <a asp-action="EditRisk" asp-route-id="@risk.Id">@risk.Title</a>
-                                @if (risk.SourceModule is not null)
+                                @if (risk.SourceModule == "Manual")
+                                {
+                                    <small class="record-code">@(risk.SourceTaskId is int taskId ? $"Task #{taskId}" :
+                                        risk.SourceMilestoneId is int milestoneId ? $"Milestone #{milestoneId}" : "Project report")</small>
+                                }
+                                else if (risk.SourceModule is not null)
                                 {
                                     <small class="record-code">@risk.SourceModule · #@risk.SourceRecordId</small>
                                     <div>@risk.Description</div>
@@ -265,14 +299,14 @@
     }
     }
 </section>
-@if (!history && Model.WeeklyNotes.Count > 0)
+@if (!history && !weekly && Model.WeeklyNotes.Count > 0)
 {
     <section class="panel" id="weekly-risks" aria-labelledby="weekly-risks-heading" tabindex="-1">
         <header class="panel-heading">
             <h2 id="weekly-risks-heading">Risks from weekly updates</h2>
             @if (Model.WeeklyNotes.Count > RiskRegister.WeeklyPreviewSize)
             {
-                <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="history">View more risks</a>
+                <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="weekly">View more weekly risk notes</a>
             }
         </header>
         <partial name="_WeeklyRiskNotes" model="Model.WeeklyNotes.Take(RiskRegister.WeeklyPreviewSize)" />

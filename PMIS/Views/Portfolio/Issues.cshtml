@@ -36,7 +36,10 @@
 }
 <header class="page-heading">
     <div><h1>Issues</h1><p>Track project issues, their status, and when action is due.</p></div>
-    <a asp-action="EditIssue" class="btn btn-primary">Report issue</a>
+    @if (ViewData["CanReportIssue"] is true)
+    {
+        <a asp-action="EditIssue" asp-route-projectId="@filters.GetValueOrDefault("projectId")" class="btn btn-primary">Report issue</a>
+    }
 </header>
 <div class="row g-3 mb-3">
     @foreach (var (key, label, count) in summary)

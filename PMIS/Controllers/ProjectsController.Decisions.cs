@@ -38,17 +38,21 @@ public partial class ProjectsController
             return requests.Count == 0 ? NotFound() : View(new ProjectDecisionPage(project, requests, false, true, 0, 0));
         var issues = await db.ProjectIssues.CountAsync(issue => issue.ProjectId == id &&
             (issue.Status == IssueStatus.Open || issue.Status == IssueStatus.InProgress));
-        var risks = await db.ProjectRisks.CountAsync(risk => risk.ProjectId == id &&
+        var risks = await db.ProjectRisks.CountAsync(risk => risk.ProjectId == id && risk.SignalKey == null &&
             (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring));
         var history = await db.ProjectDateChanges.AsNoTracking().Where(item => item.ProjectId == id)
             .OrderByDescending(item => item.ChangedAt).ThenByDescending(item => item.Id).ToListAsync();
         var charter = await db.ProjectCharters.AsNoTracking().SingleOrDefaultAsync(item => item.ProjectId == id);
+        var hasApprovedSponsor = charter is { Status: ProjectCharter.Approved, SponsorId: not null } &&
+            charter.SponsorId != account;
         if (IsOverdueForExtension(project) && charter is null)
         {
             var sponsors = await CharterSponsors(project, account).OrderBy(item => item.UserName).ToListAsync();
             ViewData["ExtensionSponsors"] = new SelectList(sponsors, nameof(PMIS.Models.User.Id), nameof(PMIS.Models.User.AssignmentLabel));
         }
-        return View(new ProjectDecisionPage(project, requests, CanSubmitDecision(project) && charter?.Status == ProjectCharter.Approved, false, issues, risks,
+        return View(new ProjectDecisionPage(project, requests,
+            (CanSubmitDecision(project) || project.ProjectStatus == Project.DeferredStatus) && hasApprovedSponsor,
+            false, issues, risks,
             IsOverdueForExtension(project) && requests.All(item => item.Kind != ProjectDecisionKind.Extension ||
                 item.Status != ProjectDecision.Submitted), history));
     }
@@ -60,11 +64,12 @@ public partial class ProjectsController
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
         var project = await ManagedDecisionProjects(account).SingleOrDefaultAsync(item => item.ProjectID == id);
         if (project is null) return NotFound();
-        if (!CanSubmitDecision(project)) return Conflict("The project must be approved and open to submit a request.");
         evidence = evidence?.Trim();
         if (!ModelState.IsValid || kind is not { } requestKind || !Enum.IsDefined(requestKind) ||
             evidence is not { Length: > 0 and <= 4000 })
             return DecisionResult(id, "Choose a request type and enter up to 4,000 characters of details or evidence.", error: true);
+        if (!CanReviewDecision(project, requestKind))
+            return Conflict("The current project status does not allow this request.");
         if (await db.ProjectDecisions.AnyAsync(request => request.ProjectId == id &&
             request.Kind == requestKind && request.Status == ProjectDecision.Submitted))
             return DecisionResult(id, "A request of this type is already awaiting the sponsor's decision.", error: true);
@@ -102,12 +107,18 @@ public partial class ProjectsController
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
         var request = await access.SponsorDecisions(account).Include(item => item.Project).SingleOrDefaultAsync(item => item.Id == id);
         if (request is null) return NotFound();
-        if (request.Status != ProjectDecision.Submitted || request.Version != version || !CanSubmitDecision(request.Project))
+        if (request.Status != ProjectDecision.Submitted || request.Version != version || !CanReviewDecision(request.Project, request.Kind))
             return Conflict("The request or project changed. Reopen the project report before deciding.");
         reason = reason?.Trim();
         var extension = request.Kind == ProjectDecisionKind.Extension;
-        if ((decision is not (ProjectDecision.Approved or ProjectDecision.Rejected) &&
-                !(extension && decision == ProjectDecision.Cancelled)) ||
+        var validDecision = decision switch
+        {
+            ProjectDecision.Approved => request.Kind != ProjectDecisionKind.Cancellation,
+            ProjectDecision.Rejected => true,
+            ProjectDecision.Cancelled => extension || request.Kind == ProjectDecisionKind.Cancellation,
+            _ => false
+        };
+        if (!validDecision ||
             reason is not { Length: > 0 and <= 1000 })
             return DecisionResult(request.ProjectId, "Enter a decision reason up to 1,000 characters.", error: true);
         if (request.Kind == ProjectDecisionKind.Closeout && decision == ProjectDecision.Approved &&
@@ -129,7 +140,7 @@ public partial class ProjectsController
                 request.Project.ProjectStatus = DateOnly.FromDateTime(request.Project.StartDate) > TodayInJamaica() ? "Upcoming" : "Active";
         }
 
-        request.Status = decision;
+        request.Status = decision!;
         request.DecisionReason = reason;
         request.DecidedAt = DateTime.UtcNow;
         request.DecidedById = account;
@@ -137,6 +148,8 @@ public partial class ProjectsController
         request.Project.Version = Guid.NewGuid();
         if (request.Kind == ProjectDecisionKind.Closeout && decision == ProjectDecision.Approved)
             request.Project.ProjectStatus = "Completed";
+        if (request.Kind == ProjectDecisionKind.Deferral && decision == ProjectDecision.Approved)
+            request.Project.ProjectStatus = Project.DeferredStatus;
         if (decision == ProjectDecision.Cancelled)
             return await CancelProject(request, account, reason);
         return await SaveDecision(request.ProjectId, "Sponsor decision recorded.");
@@ -222,6 +235,9 @@ public partial class ProjectsController
             : db.Projects.Where(project => false);
 
     private static bool CanSubmitDecision(Project project) => project.ProjectStatus is "Upcoming" or "Active" or "Delayed";
+
+    private static bool CanReviewDecision(Project project, ProjectDecisionKind kind) =>
+        CanSubmitDecision(project) || (project.ProjectStatus == Project.DeferredStatus && kind == ProjectDecisionKind.Cancellation);
 
     private Task<bool> ProjectTasksComplete(int id) =>
         db.Projects.AnyAsync(project => project.ProjectID == id && project.Tasks.Any() &&
