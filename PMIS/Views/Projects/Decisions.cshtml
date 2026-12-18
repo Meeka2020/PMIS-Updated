@@ -1,14 +1,20 @@
 @model ProjectDecisionPage
 @{
-    ViewData["Title"] = Model.CanDecide ? "Project Decisions" : "Changes and Closeout";
+    ViewData["Title"] = "Project Requests and Decisions";
     var project = Model.Project;
     var latest = project.Updates.OrderByDescending(update => update.UpdatedOn).ThenByDescending(update => update.Id).FirstOrDefault();
+    var requests = Model.Requests.OrderByDescending(request =>
+        request.Status == ProjectDecision.Submitted && (Model.CanDecide || request.ManagerReview) &&
+        (project.ProjectStatus != Project.DeferredStatus || request.ManagerReview ||
+            request.Kind is ProjectDecisionKind.Cancellation or ProjectDecisionKind.Deferral or ProjectDecisionKind.Resumption))
+        .ThenByDescending(request => request.Status == ProjectDecision.Submitted).ToList();
+    var selected = requests.FirstOrDefault(request => request.Id == ViewData["SelectedDecisionRequestId"] as int?) ?? requests.FirstOrDefault();
 }
 <header class="page-heading">
-    <div><h1>Changes and Closeout</h1><p>@project.ProjectCode · @project.ProjectName</p></div>
+    <div><h1>@ViewData["Title"]</h1><p>@project.ProjectCode · @project.ProjectName</p></div>
     @if (Model.CanDecide)
     {
-        <a asp-action="DecisionQueue">Back to project decisions</a>
+        <a asp-action="DecisionQueue">Back to Changes and Closeout</a>
     }
     else
     {
@@ -18,7 +24,7 @@
 <section class="panel mb-3" id="project-report" aria-labelledby="project-report-title">
     <header class="panel-heading"><h2 id="project-report-title">Project report</h2></header>
     <dl class="update-grid p-3 mb-0">
-        <div><dt>Status</dt><dd>@project.ProjectStatus</dd></div>
+        <div><dt>Status</dt><dd>@project.ProjectStatusLabel</dd></div>
         <div><dt>Schedule</dt><dd>@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</dd></div>
         <div><dt>Budget</dt><dd>J$ @project.Budget.ToString("N2")</dd></div>
         @if (!Model.CanDecide)
@@ -57,6 +63,10 @@
 }
 @if (Model.CanSubmit)
 {
+    @if (project.ProjectStatus != Project.DeferredStatus)
+    {
+        <p><a asp-action="Defer" asp-route-id="@project.ProjectID" class="btn btn-outline-primary">Request project deferral</a></p>
+    }
     <section class="panel mb-3" aria-labelledby="submit-decision-title">
         <header class="panel-heading"><h2 id="submit-decision-title">Submit for sponsor review</h2></header>
         <form class="p-3" asp-action="SubmitDecision" asp-route-id="@project.ProjectID" method="post">
@@ -67,7 +77,6 @@
                 {
                     <option value="@ProjectDecisionKind.Change">Change request</option>
                     <option value="@ProjectDecisionKind.Closeout" disabled="@(!project.AllTasksCompleted)">Closeout</option>
-                    <option value="@ProjectDecisionKind.Deferral">Defer project</option>
                 }
                 <option value="@ProjectDecisionKind.Cancellation">Cancel project</option>
             </select>
@@ -84,34 +93,46 @@
     {
         <p class="panel-empty">No requests have been submitted.</p>
     }
-    @foreach (var request in Model.Requests)
+    @if (selected is { } request)
     {
+        @await Html.PartialAsync("_DecisionRequestsTable", ((IReadOnlyList<ProjectDecision>)requests, project, (int?)request.Id))
         <article class="p-3 border-bottom" id="request-@request.Id">
-            <h3 class="h6">@request.KindLabel <span class="status-badge">@request.Status</span></h3>
+            <h3 class="h6">@request.KindLabel @if (request.TargetName is not null) { <span>· @request.TargetName</span> }
+                <span class="status-badge">@request.DecisionStatusLabel</span></h3>
             <small>Submitted @request.SubmittedAt.ToString("dd MMM yyyy HH:mm") UTC</small>
-            <p class="task-notes mt-2">@request.Evidence</p>
+            @if (request.IsDeferral) { <partial name="_DeferralHistory" model="request" /> }
+            else { <p class="task-notes mt-2">@request.Evidence</p> }
             @if (request.Kind == ProjectDecisionKind.Extension)
             {
                 <p><strong>Previous end date</strong> @request.PreviousEndDate?.ToString("dd MMM yyyy") <strong class="ms-3">Proposed end date</strong> @request.ProposedEndDate?.ToString("dd MMM yyyy")</p>
+            }
+            @if (request.Kind == ProjectDecisionKind.Resumption)
+            {
+                <p><strong>Proposed Resumption Date</strong> @request.ProposedResumeDate?.ToString("dd MMM yyyy")</p>
+                @if (request.ResolvedAt is DateTime resumed)
+                {
+                    <p><strong>@request.Resolution</strong> · @JamaicaTime.FromUtc(resumed).ToString("dd MMM yyyy HH:mm")</p>
+                }
             }
             @if (request.DecidedAt is DateTime decidedAt)
             {
                 <p class="mb-0"><strong>Decision reason</strong> · @decidedAt.ToString("dd MMM yyyy HH:mm") UTC</p>
                 <p class="task-notes mb-0">@request.DecisionReason</p>
             }
-            @if (Model.CanDecide && request.Status == ProjectDecision.Submitted &&
-                (project.ProjectStatus != Project.DeferredStatus || request.Kind == ProjectDecisionKind.Cancellation))
+            @if ((Model.CanDecide || request.ManagerReview) && request.Status == ProjectDecision.Submitted &&
+                (project.ProjectStatus != Project.DeferredStatus || request.ManagerReview ||
+                    request.Kind is ProjectDecisionKind.Cancellation or ProjectDecisionKind.Deferral or ProjectDecisionKind.Resumption))
             {
-                <form asp-action="RecordProjectDecision" asp-route-id="@request.Id" method="post">
+                <form asp-action="@(request.ManagerReview ? "ReviewWorkDeferral" : "RecordProjectDecision")" asp-route-id="@request.Id" method="post">
                     <input type="hidden" name="version" value="@request.Version" />
                     <label class="form-label" for="reason-@request.Id">Decision reason</label>
                     <textarea class="form-control mb-2" id="reason-@request.Id" name="reason" rows="2" maxlength="1000" required></textarea>
                     @if (request.Kind != ProjectDecisionKind.Cancellation)
                     {
                         <button type="submit" name="decision" value="@ProjectDecision.Approved" class="btn btn-primary"
-                                disabled="@(request.Kind == ProjectDecisionKind.Closeout && !project.AllTasksCompleted)">@(request.Kind switch { ProjectDecisionKind.Change => "Approve change", ProjectDecisionKind.Extension => "Approve proposed date", ProjectDecisionKind.Deferral => "Approve deferral", _ => "Approve closeout" })</button>
+                                disabled="@(request.Kind == ProjectDecisionKind.Closeout && !project.AllTasksCompleted)">@(request.IsDeferral ? "Approve deferral" : request.Kind switch { ProjectDecisionKind.Change => "Approve change", ProjectDecisionKind.Extension => "Approve proposed date", ProjectDecisionKind.Resumption => "Approve resumption", _ => "Approve closeout" })</button>
                     }
-                    <button type="submit" name="decision" value="@ProjectDecision.Rejected" class="btn btn-outline-danger">@(request.Kind switch { ProjectDecisionKind.Change => "Reject change", ProjectDecisionKind.Extension => "Reject proposed date", ProjectDecisionKind.Deferral => "Reject deferral", ProjectDecisionKind.Cancellation => "Reject cancellation", _ => "Return closeout for rework" })</button>
+                    <button type="submit" name="decision" value="@ProjectDecision.Rejected" class="btn btn-outline-danger">@(request.IsDeferral ? "Reject deferral" : request.Kind switch { ProjectDecisionKind.Change => "Reject change", ProjectDecisionKind.Extension => "Reject proposed date", ProjectDecisionKind.Cancellation => "Reject cancellation", ProjectDecisionKind.Resumption => "Reject resumption", _ => "Return closeout for rework" })</button>
                     @if (request.Kind is ProjectDecisionKind.Extension or ProjectDecisionKind.Cancellation)
                     {
                         <button type="submit" name="decision" value="@ProjectDecision.Cancelled" class="btn btn-danger"
@@ -119,9 +140,34 @@
                     }
                 </form>
             }
+            @if (request.IsDeferral && request.Status == ProjectDecision.Approved && request.ResolvedAt is null &&
+                project.ProjectStatus != Project.CancelledStatus)
+            {
+                @if (request.Kind == ProjectDecisionKind.Deferral && !Model.CanDecide && project.ProjectStatus == Project.DeferredStatus)
+                {
+                    var resumption = Model.Requests.FirstOrDefault(item => item.Kind == ProjectDecisionKind.Resumption && item.TargetId == request.Id);
+                    <partial name="_ProjectResumption" model="(request, resumption, project.EndDate)" />
+                }
+                else if (request.Kind != ProjectDecisionKind.Deferral && project.ProjectStatus != Project.DeferredStatus)
+                {
+                    <partial name="_ResolveDeferral" model="(request, !Model.CanDecide, Model.CanDecide || request.ManagerReview)" />
+                }
+            }
         </article>
     }
 </section>
+@section Scripts {
+    <script>
+        const decisionUrl = new URL(window.location.href);
+        const requestMatch = /^#request-(\d+)$/.exec(decisionUrl.hash);
+        if (requestMatch && !decisionUrl.searchParams.has('requestId') &&
+            document.getElementById(`decision-link-${requestMatch[1]}`) &&
+            !document.getElementById(`request-${requestMatch[1]}`)) {
+            decisionUrl.searchParams.set('requestId', requestMatch[1]);
+            window.location.replace(decisionUrl);
+        }
+    </script>
+}
 @if (Model.DateHistory is { } history)
 {
     <section class="panel mt-3" aria-labelledby="date-history-title">

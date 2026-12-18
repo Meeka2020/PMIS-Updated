@@ -52,6 +52,7 @@ public class ProjectTask : IValidatableObject
     public const string CompletedStatus = "Completed";
     public const string OnHoldStatus = "On Hold";
     public const string CancelledStatus = "Cancelled";
+    public const string DeferredStatus = "Deferred";
 
     public static string? NormalizeStatus(string? status) =>
         string.Equals(status, "Blocked", StringComparison.OrdinalIgnoreCase) ? OnHoldStatus : status;

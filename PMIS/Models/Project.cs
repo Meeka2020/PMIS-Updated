@@ -57,6 +57,7 @@ public class Project : IValidatableObject
 
     [Required, StringLength(32), Display(Name = "Status")]
     public string ProjectStatus { get; set; } = "Upcoming";
+    public string ProjectStatusLabel => ProjectStatus == "Active" ? "In Progress" : ProjectStatus;
 
     public int CreatedBy { get; set; }
     public DateTime CreatedDate { get; set; }
@@ -102,7 +103,8 @@ public class Project : IValidatableObject
             (BoardPhaseMask & (1 << (int)phase)) != 0 || Milestones.Any(milestone => (int?)milestone.Phase == phase));
 
     public List<ProjectTask> Tasks { get; set; } = [];
-    public bool AllTasksCompleted => Tasks.Count > 0 && Tasks.All(task => task.Status == ProjectTask.CompletedStatus);
+    public bool AllTasksCompleted => Tasks.Any(task => task.Status == ProjectTask.CompletedStatus) &&
+        Tasks.All(task => task.Status is ProjectTask.CompletedStatus or ProjectTask.CancelledStatus);
     public List<ProjectMilestone> Milestones { get; set; } = [];
     public List<ProjectUpdate> Updates { get; set; } = [];
 

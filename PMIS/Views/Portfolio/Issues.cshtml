@@ -160,7 +160,7 @@
                                     {
                                         <form asp-action="DeleteIssue" asp-route-id="@issue.Id" asp-route-projectId="@filters["projectId"]"
                                               asp-route-mine="@(mine ? "true" : null)" method="post"
-                                              onsubmit="return confirm('Delete this issue from the register?');">
+                                              data-confirm-delete="Delete this issue from the register?">
                                             <input type="hidden" name="version" value="@issue.Version" />
                                             <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete @issue.Title">Delete</button>
                                         </form>

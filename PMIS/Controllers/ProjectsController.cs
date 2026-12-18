@@ -27,6 +27,20 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
             projects = projects.Where(project => project.Division == division);
         if (status == "Upcoming" && User.IsInRole(Role.Staff) && !Role.DepartmentManagers.Split(',').Any(User.IsInRole))
             ViewData["UpcomingProjectMilestones"] = await projects.UpcomingMilestonesAsync(DateTime.Today);
+        if (status == Project.DeferredStatus && int.TryParse(users.GetUserId(User), out var managerId) &&
+            Role.DepartmentManagers.Split(',').Any(User.IsInRole))
+        {
+            var managed = projects.Where(project => project.ManagerID == managerId);
+            var deferrals = await db.ProjectDecisions.AsNoTracking().Include(item => item.Project)
+                .Where(item => managed.Any(project => project.ProjectID == item.ProjectId && project.ProjectStatus != Project.CancelledStatus) &&
+                    (item.Kind == ProjectDecisionKind.Deferral || item.Kind == ProjectDecisionKind.TaskDeferral ||
+                     item.Kind == ProjectDecisionKind.MilestoneDeferral) &&
+                    (item.Status == ProjectDecision.Submitted || item.Status == ProjectDecision.Approved && item.ResolvedAt == null))
+                .OrderByDescending(item => item.Status == ProjectDecision.Submitted)
+                .ThenBy(item => item.ReviewDate).ThenByDescending(item => item.Id).ToListAsync();
+            ViewData["ProjectDirectoryDeferrals"] = deferrals;
+            ViewData["DecisionParticipants"] = await DecisionParticipants(deferrals);
+        }
         var scheduleStatus = PortfolioDisplay.ScheduleStatusOn(DateTime.Today);
         var counts = await projects.GroupBy(scheduleStatus)
             .Select(group => new { Status = group.Key, Count = group.Count() })
@@ -91,12 +105,21 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
                 (item.Kind == ProjectDecisionKind.Extension || item.Kind == ProjectDecisionKind.Cancellation) &&
                 item.Status == ProjectDecision.Cancelled).OrderByDescending(item => item.DecidedAt)
                 .Select(item => item.DecisionReason).FirstOrDefaultAsync();
+        ViewData["ProjectDeferral"] = await db.ProjectDecisions.AsNoTracking().Where(item => item.ProjectId == id &&
+            item.Kind == ProjectDecisionKind.Deferral).OrderByDescending(item => item.Id).FirstOrDefaultAsync();
         if (project.ProjectStatus == Project.DeferredStatus)
-            ViewData["DeferralReason"] = await db.ProjectDecisions.Where(item => item.ProjectId == id &&
-                item.Kind == ProjectDecisionKind.Deferral && item.Status == ProjectDecision.Approved)
-                .OrderByDescending(item => item.DecidedAt).Select(item => item.DecisionReason).FirstOrDefaultAsync();
+            ViewData["ActiveProjectDeferral"] = await db.ProjectDecisions.AsNoTracking().Where(item => item.ProjectId == id &&
+                item.Kind == ProjectDecisionKind.Deferral && item.Status == ProjectDecision.Approved && item.ResolvedAt == null)
+                .OrderByDescending(item => item.Id).FirstOrDefaultAsync();
         if (ViewData["View"] as string == "milestones")
+        {
             await LoadMilestoneDateRequests(project);
+            var deferrals = await db.ProjectDecisions.AsNoTracking().Where(item => item.ProjectId == id &&
+                item.Kind == ProjectDecisionKind.MilestoneDeferral).OrderByDescending(item => item.Id).ToListAsync();
+            ViewData["MilestoneDeferrals"] = deferrals.DistinctBy(item => item.TargetId).ToDictionary(item => item.TargetId);
+            ViewData["MilestonesOverdueAtDeferral"] = deferrals.Where(item => item.Status == ProjectDecision.Approved && item.WasOverdue)
+                .Select(item => item.TargetId).ToHashSet();
+        }
         return View(project);
     }
 
@@ -376,6 +399,9 @@ public partial class ProjectsController(PMISDbContext db, ProjectAccess access, 
             ModelState.AddModelError(nameof(Project.EndDate), "Request an extension through Changes and Closeout to change the end date of an overdue project.");
         if (input.ProjectStatus == Project.DeferredStatus && project.ProjectStatus != Project.DeferredStatus)
             ModelState.AddModelError(nameof(Project.ProjectStatus), "Submit a deferral through Changes and Closeout for sponsor approval.");
+        if (project.ProjectStatus == Project.DeferredStatus &&
+            (input.ProjectStatus != Project.DeferredStatus || input.StartDate.Date != project.StartDate.Date || input.EndDate.Date != project.EndDate.Date))
+            ModelState.AddModelError("", "Use Project Deferral to request sponsor approval before resuming or changing the schedule.");
         await ValidateProject(input, account, project);
         if (ModelState.IsValid)
         {

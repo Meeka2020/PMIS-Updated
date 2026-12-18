@@ -9,6 +9,8 @@
     var dateRequests = (ILookup<int, MilestoneDateRequest>)ViewData["MilestoneDateRequests"]!;
     var canReviewDates = projectOpen && Model.ManagerID == accountId && User.IsInRole(Role.Manager);
     var taskLists = Model.Tasks.ToLookup(task => task.MilestoneId);
+    var deferrals = (IReadOnlyDictionary<int, ProjectDecision>)ViewData["MilestoneDeferrals"]!;
+    var overdueAtDeferral = (IReadOnlySet<int>)ViewData["MilestonesOverdueAtDeferral"]!;
     var rows = Model.Milestones.OrderBy(item => item.TargetDate).ThenBy(item => item.Id).ToList();
     const int pageSize = 5;
     var requestedPage = (int)ViewData["MilestonePage"]!;
@@ -47,11 +49,24 @@ else
             var myTasks = tasks.Where(task => task.AssignedUserIds.Contains(accountId)).ToArray();
             var requests = dateRequests[milestone.Id].Where(item => canManage || item.RequestedById == accountId).ToList();
             var pending = requests.FirstOrDefault(item => item.Status == ProjectDecision.Submitted);
+            var deferral = deferrals.GetValueOrDefault(milestone.Id);
             <div class="col-md-6 col-xl-4">
                 <section class="panel h-100" id="milestone-@milestone.Id">
                     <header class="panel-heading"><h2>@milestone.Title</h2><span class="status-badge" data-status="@status">@status</span></header>
                     <div class="p-3">
                         <p class="mb-2">Target @milestone.TargetDate.ToString("dd MMM yyyy")</p>
+                        @if (deferral?.Status == ProjectDecision.Submitted) { <p>Deferral requested</p> }
+                        @if (overdueAtDeferral.Contains(milestone.Id))
+                        {
+                            <p><span class="badge text-bg-danger">Overdue at deferral</span></p>
+                        }
+                        @if ((Model.ManagerID == accountId && Role.DepartmentManagers.Split(',').Any(User.IsInRole) ||
+                            Role.IsTaskContributor(User) && (milestone.OwnerId == accountId || myTasks.Any(task => task.Status != ProjectTask.CancelledStatus))) &&
+                            (deferral is not null || projectOpen && status is not ("Completed" or "Cancelled")))
+                        {
+                            <p><a asp-action="Defer" asp-route-id="@Model.ProjectID" asp-route-milestoneId="@milestone.Id"
+                                  asp-route-deferralId="@deferral?.Id" asp-fragment="@(deferral is null ? null : $"deferral-{deferral.Id}")">@(deferral is null ? "Request deferral" : "View deferral")</a></p>
+                        }
                         @if (progress is decimal percent)
                         {
                             <strong>@percent.ToString("0.##")%</strong>
@@ -84,7 +99,10 @@ else
                                     }
                                 </ul>
                             }
-                            <a asp-action="EditMilestone" asp-route-id="@Model.ProjectID" asp-route-milestoneId="@milestone.Id">Edit milestone and linked tasks</a>
+                            @if (milestone.WorkStatus is null && Model.ProjectStatus != Project.DeferredStatus)
+                            {
+                                <a asp-action="EditMilestone" asp-route-id="@Model.ProjectID" asp-route-milestoneId="@milestone.Id">Edit milestone and linked tasks</a>
+                            }
                         }
                         @if (myTasks.Length > 0)
                         {

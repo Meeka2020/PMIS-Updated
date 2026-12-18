@@ -62,10 +62,16 @@ public class ProjectAccess(PMISDbContext db)
     public IQueryable<ProjectDecision> SponsorDecisions(int accountId)
     {
         var approved = SponsorCharters(accountId, ProjectCharter.Approved);
-        return db.ProjectDecisions.Where(request => request.SubmittedById != accountId &&
+        return db.ProjectDecisions.Where(request => !request.ManagerReview && request.SubmittedById != accountId &&
             (approved.Any(charter => charter.ProjectId == request.ProjectId) ||
                 (request.Kind == ProjectDecisionKind.Extension && request.ExtensionSponsorId == accountId &&
                     request.Project.ManagerID != accountId &&
                     !db.ProjectCharters.Any(charter => charter.ProjectId == request.ProjectId))));
     }
+
+    public IQueryable<ProjectDecision> PendingDeferrals(IQueryable<Project> projects) =>
+        db.ProjectDecisions.Where(request => request.Status == ProjectDecision.Submitted &&
+            (request.Kind == ProjectDecisionKind.Deferral || request.Kind == ProjectDecisionKind.TaskDeferral ||
+             request.Kind == ProjectDecisionKind.MilestoneDeferral) &&
+            projects.Any(project => project.ProjectID == request.ProjectId && project.ProjectStatus != Project.CancelledStatus));
 }

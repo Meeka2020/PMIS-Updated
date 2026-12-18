@@ -3,7 +3,8 @@
 @{
     ViewData["Title"] = "Risks";
     var today = DateTime.Today;
-    var summary = new[] { ("Total risks", Model.Total, "total", "bi-shield"),
+    var summary = new[] { ("Unresolved risks", Model.Unresolved, "medium", "bi-hourglass-split"),
+        ("Resolved risks", Model.Resolved, "low", "bi-check-circle"),
         ("Active high risks", Model.High, "high", "bi-shield-exclamation"),
         ("Active medium risks", Model.Medium, "medium", "bi-exclamation-circle"),
         ("Active low risks", Model.Low, "low", "bi-shield-check") };
@@ -43,7 +44,7 @@
 <div class="row g-3 mb-3">
     @foreach (var (label, count, tone, icon) in summary)
     {
-        <div class="col-6 col-lg-3">
+        <div class="col-6 col-lg">
             <section class="panel risk-summary risk-tone-@tone">
                 <i class="bi @icon" aria-hidden="true"></i>
                 <div><div>@label</div><strong>@count</strong></div>
@@ -92,7 +93,7 @@
         <div class="col-sm">
             <label for="status" class="form-label">Status</label>
             <select id="status" name="status" class="form-select"><option value="">All statuses</option>
-                @foreach (var value in Enum.GetValues<RiskStatus>()) { <option value="@value" selected="@(ViewData["Status"] as string == value.ToString())">@(value == RiskStatus.Monitoring ? "Monitoring" : value.ToString())</option> }
+                @foreach (var value in Enum.GetValues<RiskStatus>()) { <option value="@value" selected="@(ViewData["Status"] as string == value.ToString())">@(value == RiskStatus.Closed ? "Resolved" : value.ToString())</option> }
             </select>
         </div>
         <div class="col-sm"><label for="owner" class="form-label">Owner</label><select id="owner" name="owner" asp-items='(SelectList)ViewData["Owners"]!' class="form-select"><option value="">All owners</option></select></div>
@@ -226,6 +227,7 @@
     {
         var firstRisk = (Model.RegisterPage - 1) * RiskRegister.RegisterPageSize + 1;
         var lastRisk = firstRisk + Model.Rows.Count - 1;
+        <p class="field-note px-3 pt-2 mb-2">Likelihood × impact gives the risk score. Low is 1–5, Medium is 6–14, and High is 15–25.</p>
         <div class="table-responsive panel-table table-scroll" role="region" aria-label="Risk register" tabindex="0">
             <table class="table mb-0">
                 <thead><tr><th>Risk ID</th><th>Risk</th><th>Project / Formation</th><th>Likelihood</th><th>Impact</th><th>Rating</th><th>Next review</th><th>Status</th></tr></thead>

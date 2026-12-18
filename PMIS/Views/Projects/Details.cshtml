@@ -54,7 +54,7 @@
                         {
                             <span class="board-drag-handle" title="Drag to another phase" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
                         }
-                        @if (canDeleteTasks)
+                        @if (canDeleteTasks && task.Status != ProjectTask.DeferredStatus)
                         {
                             <partial name="_TaskActions" model='(task, "board")' />
                         }
@@ -103,7 +103,7 @@
         <h1>@Model.ProjectName</h1>
         @if (!string.IsNullOrWhiteSpace(Model.Description)) { <p>@Model.Description</p> }
         <div class="project-meta">
-            <span class="status-badge" data-status="@Model.ProjectStatus">@Model.ProjectStatus</span>
+            <span class="status-badge" data-status="@Model.ProjectStatus">@Model.ProjectStatusLabel</span>
             @if ((Model.ProjectStatus is "Active" or "Delayed") && Model.EndDate.Date < DateTime.Today)
             {
                 <span class="badge text-bg-danger">Overdue</span>
@@ -139,7 +139,18 @@
 }
 else if (Model.ProjectStatus == Project.DeferredStatus)
 {
-    <div class="alert alert-warning"><strong>Project deferred</strong><div>@ViewData["DeferralReason"]</div></div>
+    var deferral = ViewData["ActiveProjectDeferral"] as ProjectDecision;
+    <div class="alert alert-warning">
+        <strong>Project deferred</strong>
+        @if (deferral?.ReviewDate is DateOnly review) { <div>Review on @review.ToString("dd MMM yyyy")</div> }
+        @if (deferral?.WasOverdue is true) { <div>The project was overdue at deferral.</div> }
+        <div>@deferral?.DecisionReason</div>
+        @if (ViewData["ProjectDeferral"] is ProjectDecision { Status: ProjectDecision.Submitted }) { <div>Revised deferral requested.</div> }
+    </div>
+}
+else if (ViewData["ProjectDeferral"] is ProjectDecision { Status: ProjectDecision.Submitted })
+{
+    <div class="alert alert-info">Project deferral requested</div>
 }
 <nav class="section-tabs panel project-tabs" aria-label="Project views">
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="board" aria-current="@(currentView == "board" ? "page" : null)"><i class="bi bi-kanban" aria-hidden="true"></i>Board <span>@Model.Tasks.Count</span></a>
@@ -194,6 +205,11 @@ else if (Model.ProjectStatus == Project.DeferredStatus)
             <div><dt>Progress</dt><dd>@(Model.ProjectStatus == ProjectCharter.Draft ? "Awaiting charter approval" : $"{Model.TaskProgress:0.##}%")</dd></div>
             <div><dt>Sponsor</dt><dd>@(Model.Sponsor ?? "No sponsor recorded")</dd></div>
         </dl>
+        @if (Model.ManagerID.ToString() == accountId && Role.DepartmentManagers.Split(',').Any(User.IsInRole) &&
+            (ViewData["ProjectDeferral"] is ProjectDecision || Model.ProjectStatus is "Active" or "Upcoming" or "Delayed"))
+        {
+            <a asp-action="Defer" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary">Project deferral</a>
+        }
         @if (Model.ManagerID.ToString() == accountId && ViewData["CharterStatus"] as string == ProjectCharter.Approved &&
             Model.ProjectStatus is "Upcoming" or "Active" or "Delayed" or Project.DeferredStatus)
         {
@@ -225,7 +241,8 @@ else if (currentView == "updates")
                 </dl>
                 @if (canDelete)
                 {
-                    <form class="panel-footer" asp-controller="Updates" asp-action="Delete" asp-route-id="@update.Id" method="post" onsubmit="return confirm('Delete this weekly update?');">
+                    <form class="panel-footer" asp-controller="Updates" asp-action="Delete" asp-route-id="@update.Id" method="post"
+                          data-confirm-delete="Permanently delete this weekly update?">
                         <button class="btn btn-outline-danger">Delete update</button>
                     </form>
                 }

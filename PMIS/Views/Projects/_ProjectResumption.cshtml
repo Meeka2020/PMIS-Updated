@@ -1,0 +1,44 @@
+@model (ProjectDecision Deferral, ProjectDecision? Resumption, DateTime ProjectEnd)
+@{
+    var deferral = Model.Deferral;
+    var resumption = Model.Resumption;
+    var today = DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
+    var defaultDate = deferral.ProposedResumeDate is DateOnly proposed && proposed > today ? proposed : today;
+}
+@if (resumption is { Status: ProjectDecision.Approved, ProposedResumeDate: DateOnly approvedDate })
+{
+    <p><strong>Resumption approved</strong> for @approvedDate.ToString("dd MMM yyyy").</p>
+    @if (approvedDate <= today)
+    {
+        <partial name="_ResolveDeferral" model="(deferral, true, false)" />
+    }
+}
+else if (resumption?.Status == ProjectDecision.Submitted)
+{
+    <p>Resumption requested for @resumption.ProposedResumeDate?.ToString("dd MMM yyyy"). Sponsor decision pending.</p>
+}
+else
+{
+    @if (resumption?.Status == ProjectDecision.Rejected)
+    {
+        <p><strong>Resumption rejected</strong> @resumption.DecisionReason</p>
+    }
+    <form asp-action="RequestProjectResumption" asp-route-id="@deferral.Id" method="post" class="mb-3">
+        <input type="hidden" name="version" value="@deferral.Version" />
+        <label class="form-label" for="resume-date-@deferral.Id">Proposed Resumption Date</label>
+        <div class="project-date-input" data-project-date>
+            <input class="form-control" type="text" name="resumeDate" id="resume-date-@deferral.Id"
+                   value="@defaultDate.ToString("dd/MM/yyyy")" placeholder="DD/MM/YYYY" autocomplete="off"
+                   aria-describedby="resume-date-help-@deferral.Id" required />
+            <span class="project-date-picker" hidden>
+                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                <input type="date" min="@today.ToString("yyyy-MM-dd")" max="@Model.ProjectEnd.ToString("yyyy-MM-dd")"
+                       aria-label="Choose resumption date from calendar" />
+            </span>
+        </div>
+        <div id="resume-date-help-@deferral.Id" class="field-note mb-2">Type DD/MM/YYYY, for example @defaultDate.ToString("dd/MM/yyyy").</div>
+        <label class="form-label" for="resume-reason-@deferral.Id">Reason for resumption</label>
+        <textarea class="form-control mb-2" name="reason" id="resume-reason-@deferral.Id" maxlength="1000" rows="2" required></textarea>
+        <button class="btn btn-primary" type="submit">Request resumption</button>
+    </form>
+}

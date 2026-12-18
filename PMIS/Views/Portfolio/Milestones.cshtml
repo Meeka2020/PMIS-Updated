@@ -59,7 +59,7 @@
             @foreach (var project in projects) { <option value="@project.ProjectID" selected="@(Equals(ViewData["ProjectId"], project.ProjectID))">@project.ProjectName</option> }
         </select></div>
         <div><label class="form-label" for="status">Status</label><select id="status" name="status" class="form-select"><option value="">All statuses</option>
-            @foreach (var status in new[] { "Completed", "In progress", ProjectTask.OnHoldStatus, "Upcoming", "Overdue" }) { <option selected="@(Equals(ViewData["Status"], status))">@status</option> }
+            @foreach (var status in new[] { "Completed", "In progress", ProjectTask.OnHoldStatus, "Upcoming", "Overdue", Project.DeferredStatus, Project.CancelledStatus }) { <option selected="@(Equals(ViewData["Status"], status))">@status</option> }
         </select></div>
         <div><label class="form-label" for="targetDate">Target date</label><select id="targetDate" name="targetDate" class="form-select">
             <option value="">All dates</option>

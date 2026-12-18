@@ -118,7 +118,7 @@ else { <p class="panel panel-empty">A resource in inventory and a project you ca
             const formation = document.getElementById('Formation');
             const temporary = document.getElementById('temporary-allocation-details');
             const permanent = document.getElementById('permanent-allocation-details');
-            const dueDate = document.getElementById('ReturnDueDate');
+            const dueDate = allocationType.form.elements.namedItem('ReturnDueDate');
             const preview = document.getElementById('resource-project-preview');
             const previewDetails = document.getElementById('resource-project-preview-details');
             const updateAllocation = () => {

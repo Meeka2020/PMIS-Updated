@@ -21,6 +21,7 @@ public class ProjectMilestone
     public DateOnly TargetDate { get; set; }
 
     public bool Completed { get; set; }
+    [StringLength(24)] public string? WorkStatus { get; set; }
 
     [ConcurrencyCheck]
     public Guid Version { get; set; } = Guid.NewGuid();
@@ -29,14 +30,16 @@ public class ProjectMilestone
         linkedTasks == 0 ? null : PMIS.Models.Project.CalculateTaskProgress(completedTasks, linkedTasks);
 
     public string StatusOn(DateOnly today) =>
-        Completed ? "Completed" : TargetDate < today ? "Overdue" : "Upcoming";
+        WorkStatus ?? (Completed ? "Completed" : TargetDate < today ? "Overdue" : "Upcoming");
 
     public string StatusOn(DateOnly today, IReadOnlyList<ProjectTask> tasks) =>
-        StatusOn(today, tasks.Count, tasks.Count(task => task.Status == ProjectTask.CompletedStatus),
-            tasks.Any(task => task.Status != "Not Started"));
+        StatusOn(today, tasks.Count(task => task.Status != ProjectTask.CancelledStatus),
+            tasks.Count(task => task.Status == ProjectTask.CompletedStatus),
+            tasks.Any(task => task.Status is not ("Not Started" or ProjectTask.CancelledStatus)));
 
     public string StatusOn(DateOnly today, int taskCount, int completedTasks, bool started)
     {
+        if (WorkStatus is not null) return WorkStatus;
         if (taskCount == 0) return StatusOn(today);
         if (taskCount == completedTasks) return "Completed";
         if (TargetDate < today) return "Overdue";

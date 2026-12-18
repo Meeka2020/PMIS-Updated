@@ -13,7 +13,8 @@
         ("Active projects", "Active", counts.GetValueOrDefault("Active"), "play-circle", "green"),
         ("Delayed projects", "Delayed", counts.GetValueOrDefault("Delayed"), "exclamation-triangle", "red"),
         ("Completed projects", "Completed", counts.GetValueOrDefault("Completed"), "check-circle", "slate"),
-        ("Upcoming projects", "Upcoming", counts.GetValueOrDefault("Upcoming"), "calendar-event", "violet")
+        ("Upcoming projects", "Upcoming", counts.GetValueOrDefault("Upcoming"), "calendar-event", "violet"),
+        ("Deferred projects", Project.DeferredStatus, counts.GetValueOrDefault(Project.DeferredStatus), "pause-circle", "amber")
     };
     var divisions = projects.GroupBy(project => project.Division).OrderBy(group => group.Key).ToArray();
     var maxDivision = Math.Max(1, divisions.Select(group => group.Count()).DefaultIfEmpty().Max());
@@ -76,10 +77,6 @@
                 {
                     <li><span class="status-dot" data-status="Cancelled"></span>Cancelled<strong>@cancelledCount</strong></li>
                 }
-                @if (counts.TryGetValue(Project.DeferredStatus, out var deferredCount))
-                {
-                    <li><span class="status-dot" data-status="@Project.DeferredStatus"></span>Deferred<strong>@deferredCount</strong></li>
-                }
             </ul>
         </div>
     </section>
@@ -107,14 +104,40 @@
         }
         <header class="panel-heading">
             <h2 id="executive-alerts"><i class="bi bi-bell-fill" aria-hidden="true"></i>Executive alerts</h2>
-            @if (delayed > 0) { <span class="status-badge" data-status="Delayed">@delayed delayed</span> }
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @if (ViewData["PendingDeferralCount"] is int pendingDeferrals)
+                {
+                    <a asp-controller="Projects" asp-action="DeferralRequests">View deferral requests (@pendingDeferrals)</a>
+                }
+                @if (delayed > 0) { <span class="status-badge" data-status="Delayed">@delayed delayed</span> }
+            </div>
         </header>
         <ul class="alert-list">
+            <li data-alert="due-soon">
+                <a asp-controller="Projects" asp-action="Index" asp-route-status="@Project.DeferredStatus">
+                    <i class="bi bi-pause-circle" aria-hidden="true"></i>
+                    <span><strong>@counts.GetValueOrDefault(Project.DeferredStatus) deferred projects</strong></span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
+            </li>
+            @if (ViewData["ProjectsAwaitingDeferralCount"] is int awaiting)
+            {
+                <li data-alert="due-soon">
+                    <a asp-controller="Projects" asp-action="DeferralRequests">
+                        <i class="bi bi-hourglass-split" aria-hidden="true"></i>
+                        <span><strong>@awaiting @(awaiting == 1 ? "project" : "projects") with pending deferral requests</strong>
+                            <small>@ViewData["PendingDeferralCount"] pending requests</small></span>
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                </li>
+            }
             @foreach (var alert in Model.DecisionAlerts)
             {
-                <li data-alert="delayed">
-                    <a asp-controller="Projects" asp-action="@alert.Action" asp-route-id="@alert.ProjectId">
-                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                <li data-alert="@(alert.DeferralId.HasValue ? "due-soon" : "delayed")">
+                    <a asp-controller="Projects" asp-action="@alert.Action" asp-route-id="@alert.ProjectId" asp-fragment="@alert.Fragment"
+                       asp-route-taskId="@alert.TaskId" asp-route-milestoneId="@alert.MilestoneId" asp-route-deferralId="@alert.DeferralId"
+                       asp-route-requestId="@alert.RequestId">
+                        <i class="bi @(alert.DeferralId.HasValue ? "bi-calendar-event" : "bi-exclamation-triangle-fill")" aria-hidden="true"></i>
                         <span><strong>@alert.Heading · @alert.ProjectName</strong><small>@alert.Reason</small></span>
                         <i class="bi bi-chevron-right" aria-hidden="true"></i>
                     </a>
@@ -194,11 +217,14 @@
         <section class="panel" aria-labelledby="dashboard-risks">
             <header class="panel-heading">
                 <h2 id="dashboard-risks"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>Recent project risks</h2>
-                <a asp-controller="Portfolio" asp-action="Risks" class="btn btn-outline-primary btn-sm">View all risks</a>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="status-badge">@Model.UnresolvedRiskCount unresolved · @Model.ResolvedRiskCount resolved</span>
+                    <a asp-controller="Portfolio" asp-action="Risks" class="btn btn-outline-primary btn-sm">View all risks</a>
+                </div>
             </header>
             @if (Model.RecentRisks.Count == 0)
             {
-                <p class="panel-empty">No active risks in your projects.</p>
+                <p class="panel-empty">No unresolved risks in your projects.</p>
             }
             else
             {
@@ -209,7 +235,9 @@
                             @foreach (var risk in Model.RecentRisks)
                             {
                                 <tr><th scope="row"><a asp-controller="Portfolio" asp-action="EditRisk" asp-route-id="@risk.Id">@risk.Title</a></th>
-                                    <td>@risk.Project.ProjectName</td><td>@risk.Priority</td><td>@risk.StatusLabel</td>
+                                    <td>@risk.Project.ProjectName</td>
+                                    <td><strong>@risk.Priority (@risk.Score/25)</strong><small class="d-block">Likelihood @risk.Likelihood × impact @risk.ImpactScore</small></td>
+                                    <td>@risk.StatusLabel</td>
                                     <td class="date">@risk.DueDate.ToString("dd MMM yyyy")</td></tr>
                             }
                         </tbody>

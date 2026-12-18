@@ -57,6 +57,8 @@ public static class PhaseEvidenceReader
 
         var completedMilestones = evidenceMilestones.Count(item => item.Status == ProjectTask.CompletedStatus);
         var completedTasks = evidenceTasks.Count(item => item.Status == ProjectTask.CompletedStatus);
+        var requiredMilestones = evidenceMilestones.Count(item => item.Status != ProjectDecision.Cancelled);
+        var requiredTasks = evidenceTasks.Count(item => item.Status != ProjectTask.CancelledStatus);
         var openRisks = projectRisks.Count(risk => risk.Status != RiskStatus.Closed);
         var openIssues = projectIssues.Count(issue => issue.IsOpen);
         var assigned = resources.Count(resource => resource.Status is ResourceRequestStatus.Approved or ResourceRequestStatus.Issued);
@@ -71,11 +73,11 @@ public static class PhaseEvidenceReader
             $"{scopedTasks.Count(task => task.StartDate != default && task.EndDate >= task.StartDate)} of {scopedTasks.Count} with valid dates",
             scopedTasks.Count > 0 && scopedTasks.All(task => task.StartDate != default && task.EndDate >= task.StartDate));
         var finishedMilestones = new PhaseEvidenceRequirement("Milestone completion",
-            evidenceMilestones.Length == 0 ? "No milestones recorded" : $"{completedMilestones} of {evidenceMilestones.Length} completed",
-            evidenceMilestones.Length > 0 && completedMilestones == evidenceMilestones.Length);
+            evidenceMilestones.Length == 0 ? "No milestones recorded" : $"{completedMilestones} of {requiredMilestones} required milestones completed",
+            evidenceMilestones.Length > 0 && completedMilestones == requiredMilestones);
         var finishedTasks = new PhaseEvidenceRequirement("Task completion",
-            evidenceTasks.Length == 0 ? "No tasks recorded" : $"{completedTasks} of {evidenceTasks.Length} completed",
-            evidenceTasks.Length > 0 && completedTasks == evidenceTasks.Length);
+            evidenceTasks.Length == 0 ? "No tasks recorded" : $"{completedTasks} of {requiredTasks} required tasks completed",
+            evidenceTasks.Length > 0 && completedTasks == requiredTasks);
         var weeklyUpdate = new PhaseEvidenceRequirement("Weekly update recorded",
             update is null ? "No update recorded" : update.UpdatedOn.ToString("dd MMM yyyy"), update is not null);
         var spending = new PhaseEvidenceRequirement("Actual cost recorded",

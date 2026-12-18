@@ -1,0 +1,18 @@
+@model (ProjectDecision Request, bool CanResume, bool CanCancel)
+@if (Model.CanResume || Model.CanCancel)
+{
+    <form asp-action="ResolveDeferral" asp-route-id="@Model.Request.Id" method="post" class="mb-2">
+        <input type="hidden" name="version" value="@Model.Request.Version" />
+        <label for="resolution-@Model.Request.Id" class="form-label">Resolution reason</label>
+        <textarea id="resolution-@Model.Request.Id" name="reason" class="form-control mb-2" maxlength="1000" rows="2" required></textarea>
+        @if (Model.CanResume)
+        {
+            <button type="submit" name="outcome" value="Resumed" class="btn btn-primary">Resume work</button>
+        }
+        @if (Model.CanCancel)
+        {
+            <button type="submit" name="outcome" value="@ProjectDecision.Cancelled" class="btn btn-outline-danger"
+                    data-confirm-delete="Cancel this deferred work?">Cancel deferred work</button>
+        }
+    </form>
+}

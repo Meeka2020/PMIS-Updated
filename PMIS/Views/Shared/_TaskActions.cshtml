@@ -14,7 +14,7 @@
     <div id="@menuId" class="@(fromList ? null : "task-actions-popover")" popover="@(fromList ? null : "auto")">
         <form asp-controller="Tasks" asp-action="Delete" asp-route-id="@Model.Task.Id"
               asp-route-fromList="@(fromList ? "true" : null)" method="post"
-              onsubmit="return confirm('Move this task to Deleted Tasks? The project manager can restore it.');">
+              data-confirm-delete="Move this task to Deleted Tasks? The project manager can restore it.">
             <input type="hidden" name="version" value="@Model.Task.Version" />
             <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete task @Model.Task.Subject"
                     title="Delete task" autofocus="@(!fromList)">

@@ -305,7 +305,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         var task = await VisibleTasks().Include(task => task.Project).SingleOrDefaultAsync(task => task.Id == id);
         if (task == null)
             return NotFound();
-        if (task.Project!.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
+        if (task.Status == ProjectTask.DeferredStatus || task.Project!.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before deleting tasks.");
         if (task.Version != version)
             return Conflict("This task changed. Refresh the page before deleting it.");

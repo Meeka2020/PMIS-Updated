@@ -1,0 +1,8 @@
+@{
+    ViewData["Title"] = "Sign out";
+}
+<header class="page-heading"><div><h1>Sign out of PMIS?</h1></div></header>
+<form asp-action="Logout" method="post" class="panel p-3">
+    <button class="btn btn-primary" type="submit">Sign out</button>
+    <a asp-action="Profile" class="btn btn-outline-secondary">Cancel</a>
+</form>

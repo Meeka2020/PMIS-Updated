@@ -48,9 +48,12 @@ public partial class PortfolioController
                 .OrderBy(project => project.EndDate).ThenBy(project => project.ProjectCode).ToListAsync();
         }
         ViewData["LegacyRisks"] = legacy;
-        var counts = await query.GroupBy(_ => 1).Select(group => new
+        var summaryRisks = legacy ? query : query.Where(risk => risk.SignalKey == null && risk.SourceModule == "Manual");
+        var counts = await summaryRisks.GroupBy(_ => 1).Select(group => new
         {
             Total = group.Count(),
+            Resolved = group.Count(risk => risk.Status == RiskStatus.Closed),
+            Unresolved = group.Count(risk => risk.Status != RiskStatus.Closed),
             High = group.Count(risk => risk.Likelihood * risk.ImpactScore >= 15 &&
                 (risk.Status == RiskStatus.Open || risk.Status == RiskStatus.Monitoring)),
             Medium = group.Count(risk => risk.Likelihood * risk.ImpactScore >= 6 &&
@@ -120,7 +123,8 @@ public partial class PortfolioController
             ? weeklyNotes.Skip((page - 1) * RiskRegister.HistoryPageSize).Take(RiskRegister.HistoryPageSize)
             : weeklyNotes.Take(RiskRegister.WeeklyPreviewSize + 1)).ToListAsync();
         return View(new RiskRegister(rows, notes, activity, counts?.Total ?? 0, counts?.High ?? 0,
-            counts?.Medium ?? 0, counts?.Low ?? 0, page, historyTotal, registerPage, registerTotal));
+            counts?.Medium ?? 0, counts?.Low ?? 0, counts?.Resolved ?? 0, counts?.Unresolved ?? 0,
+            page, historyTotal, registerPage, registerTotal));
     }
 
 
@@ -215,9 +219,12 @@ public partial class PortfolioController
         if (risk.SignalKey == null && form.Status is (RiskStatus.Closed or RiskStatus.Materialized) &&
             string.IsNullOrWhiteSpace(form.Comment))
             ModelState.AddModelError(nameof(form.Comment), "Enter a reason for this status change.");
-        if (form.LinkedIssueId is int issueId &&
-            (risk.SignalKey != null || form.Status != RiskStatus.Materialized ||
-            !await db.ProjectIssues.AnyAsync(issue => issue.Id == issueId && issue.ProjectId == risk.ProjectId)))
+        if (risk.Status == RiskStatus.Materialized && form.Status is not (RiskStatus.Materialized or RiskStatus.Closed))
+            ModelState.AddModelError(nameof(form.Status), "Keep an occurred risk as Materialized or mark it Resolved.");
+        var keepingLinkedIssue = form.Status == RiskStatus.Closed && form.LinkedIssueId == risk.LinkedIssueId;
+        if (form.LinkedIssueId is int issueId && !keepingLinkedIssue &&
+            (form.Status != RiskStatus.Materialized ||
+             !await db.ProjectIssues.AnyAsync(issue => issue.Id == issueId && issue.ProjectId == risk.ProjectId)))
             ModelState.AddModelError(nameof(form.LinkedIssueId), "Choose an issue from this project when marking the risk Materialized.");
 
         User? owner = null;
@@ -241,7 +248,7 @@ public partial class PortfolioController
         if (risk.SignalKey == null && form.Status.HasValue)
         {
             risk.Status = form.Status.Value;
-            risk.LinkedIssueId = form.LinkedIssueId;
+            if (form.Status != RiskStatus.Closed) risk.LinkedIssueId = form.LinkedIssueId;
         }
         var summary = $"{risk.StatusLabel}. {risk.DispositionLabel}. Owner: {(owner is null ? "Unassigned" : risk.Owner)}.";
         db.RiskUpdates.Add(new RiskUpdate
@@ -256,7 +263,7 @@ public partial class PortfolioController
     }
 
     private bool CanReviewRisk(ProjectRisk risk) =>
-        risk.SignalKey == null && risk.IsOpen && risk.Project.ProjectStatus is not ("Completed" or Project.CancelledStatus) &&
+        risk.SignalKey == null && risk.Status != RiskStatus.Closed && risk.Project.ProjectStatus is not ("Completed" or Project.CancelledStatus) &&
         (User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer) ||
          (User.IsInRole(Role.Manager) &&
           int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var accountId) &&

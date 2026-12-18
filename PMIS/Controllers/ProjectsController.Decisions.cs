@@ -18,8 +18,19 @@ public partial class ProjectsController
             .OrderBy(request => request.SubmittedAt).ThenBy(request => request.Id).ToListAsync());
     }
 
+    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
+    public async Task<IActionResult> DeferralRequests()
+    {
+        if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
+        var requests = await access.PendingDeferrals(ManagedDecisionProjects(account)).AsNoTracking()
+            .Include(item => item.Project).OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.Id).ToListAsync();
+        ViewData["ManagerDeferralQueue"] = true;
+        ViewData["DecisionParticipants"] = await DecisionParticipants(requests);
+        return View(nameof(DecisionQueue), requests);
+    }
+
     [HttpGet, SponsorAccess, Authorize(Roles = Role.DepartmentManagers + "," + Role.ProjectSponsor)]
-    public async Task<IActionResult> Decisions(int id)
+    public async Task<IActionResult> Decisions(int id, int? requestId)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
         var sponsor = User.IsInRole(Role.ProjectSponsor);
@@ -34,6 +45,9 @@ public partial class ProjectsController
         var visibleRequests = sponsor ? access.SponsorDecisions(account) : db.ProjectDecisions;
         var requests = await visibleRequests.AsNoTracking().Where(request => request.ProjectId == id)
             .OrderByDescending(request => request.SubmittedAt).ThenByDescending(request => request.Id).ToListAsync();
+        ViewData["SelectedDecisionRequestId"] = requestId;
+        ViewData["DeferralProjectName"] = project.ProjectName;
+        ViewData["DecisionParticipants"] = await DecisionParticipants(requests);
         if (sponsor)
             return requests.Count == 0 ? NotFound() : View(new ProjectDecisionPage(project, requests, false, true, 0, 0));
         var issues = await db.ProjectIssues.CountAsync(issue => issue.ProjectId == id &&
@@ -66,6 +80,7 @@ public partial class ProjectsController
         if (project is null) return NotFound();
         evidence = evidence?.Trim();
         if (!ModelState.IsValid || kind is not { } requestKind || !Enum.IsDefined(requestKind) ||
+            requestKind is ProjectDecisionKind.Deferral or ProjectDecisionKind.TaskDeferral or ProjectDecisionKind.MilestoneDeferral or ProjectDecisionKind.Resumption ||
             evidence is not { Length: > 0 and <= 4000 })
             return DecisionResult(id, "Choose a request type and enter up to 4,000 characters of details or evidence.", error: true);
         if (!CanReviewDecision(project, requestKind))
@@ -126,8 +141,24 @@ public partial class ProjectsController
             return DecisionResult(request.ProjectId, "Complete every project task before approving closeout.", error: true);
         if (request.Kind == ProjectDecisionKind.Closeout && decision == ProjectDecision.Approved &&
             await db.ProjectDecisions.AnyAsync(item => item.ProjectId == request.ProjectId &&
-                item.Kind != ProjectDecisionKind.Closeout && item.Status == ProjectDecision.Submitted))
-            return DecisionResult(request.ProjectId, "Decide pending change and extension requests before approving closeout.", error: true);
+                (item.Kind != ProjectDecisionKind.Closeout && item.Status == ProjectDecision.Submitted ||
+                 (item.Kind == ProjectDecisionKind.TaskDeferral || item.Kind == ProjectDecisionKind.MilestoneDeferral) &&
+                 item.Status == ProjectDecision.Approved && item.ResolvedAt == null)))
+            return DecisionResult(request.ProjectId, "Resolve pending requests and deferred work before approving closeout.", error: true);
+
+        if (request.IsDeferral && decision == ProjectDecision.Approved &&
+            await ApplyDeferral(request, account, reason) is { } deferralError)
+            return DecisionResult(request.ProjectId, deferralError, error: true);
+
+        if (request.Kind == ProjectDecisionKind.Resumption && decision == ProjectDecision.Approved)
+        {
+            var current = DeferralsFor(request.ProjectId, ProjectDecisionKind.Deferral, 0);
+            if (request.ProposedResumeDate is not DateOnly resume || resume < TodayInJamaica() ||
+                resume < DateOnly.FromDateTime(request.Project.StartDate) || resume > DateOnly.FromDateTime(request.Project.EndDate) ||
+                !await current.AnyAsync(item => item.Id == request.TargetId && item.Status == ProjectDecision.Approved && item.ResolvedAt == null) ||
+                await current.AnyAsync(item => item.Status == ProjectDecision.Submitted))
+                return DecisionResult(request.ProjectId, "The deferral or proposed date changed. Review the schedule before approving resumption.", error: true);
+        }
 
         if (extension && decision == ProjectDecision.Approved)
         {
@@ -148,11 +179,9 @@ public partial class ProjectsController
         request.Project.Version = Guid.NewGuid();
         if (request.Kind == ProjectDecisionKind.Closeout && decision == ProjectDecision.Approved)
             request.Project.ProjectStatus = "Completed";
-        if (request.Kind == ProjectDecisionKind.Deferral && decision == ProjectDecision.Approved)
-            request.Project.ProjectStatus = Project.DeferredStatus;
         if (decision == ProjectDecision.Cancelled)
             return await CancelProject(request, account, reason);
-        return await SaveDecision(request.ProjectId, "Sponsor decision recorded.");
+        return await SaveDecision(request.ProjectId, "Sponsor decision recorded.", request.Id);
     }
 
     private static DateOnly TodayInJamaica() => DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
@@ -187,6 +216,16 @@ public partial class ProjectsController
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, ProjectDecision.Cancelled)
                     .SetProperty(item => item.DecisionReason, reason).SetProperty(item => item.DecidedAt, now)
                     .SetProperty(item => item.DecidedById, account).SetProperty(item => item.Version, item => Guid.NewGuid()));
+            await db.ProjectDecisions.Where(item => item.ProjectId == id && item.Status == ProjectDecision.Approved &&
+                item.ResolvedAt == null && (item.Kind == ProjectDecisionKind.Deferral ||
+                    item.Kind == ProjectDecisionKind.TaskDeferral || item.Kind == ProjectDecisionKind.MilestoneDeferral ||
+                    item.Kind == ProjectDecisionKind.Resumption))
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Resolution, ProjectDecision.Cancelled)
+                    .SetProperty(item => item.ResolvedAt, now).SetProperty(item => item.ResolvedById, account)
+                    .SetProperty(item => item.ResolutionReason, reason).SetProperty(item => item.Version, item => Guid.NewGuid()));
+            await db.Milestones.Where(item => item.ProjectId == id && item.WorkStatus == Project.DeferredStatus)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.WorkStatus, ProjectDecision.Cancelled)
+                    .SetProperty(item => item.Version, item => Guid.NewGuid()));
             await db.MilestoneDateRequests.Where(item => item.Status == ProjectDecision.Submitted &&
                 db.Milestones.Any(milestone => milestone.Id == item.MilestoneId && milestone.ProjectId == id))
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, ProjectDecision.Cancelled)
@@ -237,13 +276,16 @@ public partial class ProjectsController
     private static bool CanSubmitDecision(Project project) => project.ProjectStatus is "Upcoming" or "Active" or "Delayed";
 
     private static bool CanReviewDecision(Project project, ProjectDecisionKind kind) =>
-        CanSubmitDecision(project) || (project.ProjectStatus == Project.DeferredStatus && kind == ProjectDecisionKind.Cancellation);
+        kind == ProjectDecisionKind.Resumption ? project.ProjectStatus == Project.DeferredStatus :
+        CanSubmitDecision(project) || (project.ProjectStatus == Project.DeferredStatus &&
+            kind is ProjectDecisionKind.Cancellation or ProjectDecisionKind.Deferral);
 
     private Task<bool> ProjectTasksComplete(int id) =>
-        db.Projects.AnyAsync(project => project.ProjectID == id && project.Tasks.Any() &&
-            project.Tasks.All(task => task.Status == ProjectTask.CompletedStatus));
+        db.Projects.AnyAsync(project => project.ProjectID == id &&
+            project.Tasks.Any(task => task.Status == ProjectTask.CompletedStatus) &&
+            project.Tasks.All(task => task.Status == ProjectTask.CompletedStatus || task.Status == ProjectTask.CancelledStatus));
 
-    private async Task<IActionResult> SaveDecision(int projectId, string notice)
+    private async Task<IActionResult> SaveDecision(int projectId, string notice, int? requestId = null)
     {
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateConcurrencyException) { return Conflict("The project changed. Refresh it before continuing."); }
@@ -251,12 +293,13 @@ public partial class ProjectsController
         {
             return Conflict("A request of this type is already awaiting review. Refresh the project.");
         }
-        return DecisionResult(projectId, notice);
+        return DecisionResult(projectId, notice, requestId: requestId);
     }
 
-    private IActionResult DecisionResult(int projectId, string message, bool error = false)
+    private IActionResult DecisionResult(int projectId, string message, bool error = false, int? requestId = null)
     {
         TempData[error ? "Error" : "Notice"] = message;
-        return RedirectToAction(nameof(Decisions), new { id = projectId });
+        return RedirectToAction(nameof(Decisions), null, new { id = projectId, requestId },
+            requestId is int selected ? $"request-{selected}" : null);
     }
 }

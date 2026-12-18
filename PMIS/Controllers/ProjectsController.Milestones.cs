@@ -19,6 +19,8 @@ public partial class ProjectsController
             ? project.Milestones.SingleOrDefault(item => item.Id == milestoneId)
             : new ProjectMilestone { ProjectId = id, TargetDate = DateOnly.FromDateTime(project.EndDate) };
         if (milestone is null) return NotFound();
+        if (milestone.WorkStatus is not null || project.ProjectStatus == Project.DeferredStatus)
+            return Conflict("Resolve the deferral before editing this milestone.");
         ViewData["Project"] = project;
         await LoadMilestoneOwners(project, milestone.OwnerId);
         return View(milestone);
@@ -36,6 +38,8 @@ public partial class ProjectsController
             ? project.Milestones.SingleOrDefault(item => item.Id == milestoneId)
             : new ProjectMilestone { ProjectId = id };
         if (milestone is null) return NotFound();
+        if (milestone.WorkStatus is not null || project.ProjectStatus == Project.DeferredStatus)
+            return Conflict("Resolve the deferral before editing this milestone.");
         if (milestoneId.HasValue && milestone.Version != input.Version)
             return Conflict("The milestone changed. Reopen it before saving.");
 

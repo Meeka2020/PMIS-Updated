@@ -1,26 +1,20 @@
 @model IReadOnlyList<ProjectDecision>
-@{ ViewData["Title"] = "Project decisions"; }
+@{
+    var manager = ViewData["ManagerDeferralQueue"] is true;
+    ViewData["Title"] = manager ? "Deferral requests" : "Changes and Closeout";
+}
 <header class="page-heading">
-    <div><h1>Project decisions</h1><p>Change requests, schedule extensions, and closeout evidence awaiting your decision.</p></div>
+    <div><h1>@ViewData["Title"]</h1><p>@(manager ? "Pending deferral requests for the projects you manage." :
+        "Change requests, schedule extensions, deferrals, and closeout evidence awaiting your decision.")</p></div>
     <a asp-controller="Dashboard" asp-action="Index">Back to Home</a>
 </header>
 <section class="panel">
     @if (Model.Count == 0)
     {
-        <p class="panel-empty">No requests are awaiting your decision.</p>
+        <p class="panel-empty">@(manager ? "There are no pending deferral requests for your projects." : "No requests are awaiting your decision.")</p>
     }
     else
     {
-        <ul class="activity-list">
-            @foreach (var request in Model)
-            {
-                <li>
-                    <div>
-                        <a asp-action="Decisions" asp-route-id="@request.ProjectId" asp-fragment="@($"request-{request.Id}")">@request.Project.ProjectName · @request.KindLabel</a>
-                        <time>@request.SubmittedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
-                    </div>
-                </li>
-            }
-        </ul>
+        @await Html.PartialAsync("_DecisionRequestsTable", (Model, (Project?)null, (int?)null))
     }
 </section>

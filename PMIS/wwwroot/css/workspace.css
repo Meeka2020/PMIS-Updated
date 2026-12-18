@@ -12,7 +12,7 @@
     --status-completed: #627e9c;
     --status-upcoming: #6542bb;
     --status-draft: #b66b08;
-    --status-deferred: #596e83;
+    --status-deferred: #693b06;
     grid-template-columns: clamp(15rem, 17vw, 17rem) minmax(0, 1fr);
     background: #dfeafb linear-gradient(180deg, #e1edfc, #ddeafb);
 }
@@ -167,7 +167,7 @@
 [data-status="Delayed"], [data-status="On Hold"], [data-status="Locked"], [data-status="Overdue"] { --status-color: var(--status-delayed); --status-bg: #fde5e8; --status-text: #a51a30; }
 [data-status="Completed"] { --status-color: var(--status-completed); --status-bg: #e5edf6; --status-text: #25466b; }
 [data-status="Draft"] { --status-color: var(--status-draft); --status-bg: #fff1cf; --status-text: #754400; }
-[data-status="Deferred"] { --status-color: var(--status-deferred); --status-bg: #e6edf4; --status-text: #394e66; }
+[data-status="Deferred"] { --status-color: var(--status-deferred); --status-bg: #f7ebdc; --status-text: var(--status-deferred); }
 [data-status="Upcoming"] { --status-color: var(--status-upcoming); --status-bg: #eee6fc; --status-text: #542b95; }
 [data-status="In Progress"] { --status-color: #0a5fbd; --status-bg: #e1edfd; --status-text: #134f90; }
 [data-status="Setup pending"] { --status-color: #aa6508; --status-bg: #fff1cb; --status-text: #7c4504; }
@@ -1243,7 +1243,7 @@
 }
 .dashboard-heading .dashboard-date { align-items: center; gap: .45rem; color: #102b4b; font-weight: 650; font-size: .99rem; }
 .dashboard-heading .dashboard-date i { margin-inline-end: .4rem; }
-.dashboard-workspace .stat-grid { gap: .7rem; }
+.dashboard-workspace .stat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .7rem; }
 .dashboard-workspace .stat-tile {
     justify-content: flex-start;
     gap: .78rem;
@@ -1259,6 +1259,7 @@
 .dashboard-workspace .stat-tile[data-tone="red"] { --kpi-color: #c92341; --kpi-deep: #a5142c; }
 .dashboard-workspace .stat-tile[data-tone="slate"] { --kpi-color: #586674; --kpi-deep: #414d5c; }
 .dashboard-workspace .stat-tile[data-tone="violet"] { --kpi-color: #6638c6; --kpi-deep: #462095; }
+.dashboard-workspace .stat-tile[data-tone="amber"] { --kpi-color: #925607; --kpi-deep: #693b06; }
 .dashboard-workspace .stat-icon { flex: 0 0 2rem; width: 2rem; height: 2rem; font-size: 1.85rem; color: #f0f6ff; }
 .dashboard-workspace .stat-tile strong { font-size: clamp(1.45rem, 2.45vw, 2.3rem); }
 .dashboard-workspace .stat-tile .stat-label { font-size: 1rem; line-height: 1.35; }

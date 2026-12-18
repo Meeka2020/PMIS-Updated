@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace PMIS.Models;
 
 public enum RiskPriority { Low, Medium, High }
-public enum RiskStatus { Open, Monitoring, Materialized, Closed }
+public enum RiskStatus { Open, Monitoring, Materialized, [Display(Name = "Resolved")] Closed }
 
 public class ProjectRisk
 {
@@ -45,7 +45,7 @@ public class ProjectRisk
     public List<RiskUpdate> History { get; set; } = [];
     public bool IsOpen => Status is RiskStatus.Open or RiskStatus.Monitoring;
     public bool IsOverdue(DateTime today) => IsOpen && DueDate.Date < today;
-    public string StatusLabel => Status.ToString();
+    public string StatusLabel => Status == RiskStatus.Closed ? "Resolved" : Status.ToString();
 }
 
 public class RiskUpdate
@@ -63,7 +63,7 @@ public record RiskHistoryEntry(int RiskId, string Reference, string Title, strin
     DateTime PostedAt, string Author, string Note);
 
 public record RiskRegister(IReadOnlyList<ProjectRisk> Rows, IReadOnlyList<WeeklyRiskNote> WeeklyNotes,
-    IReadOnlyList<RiskHistoryEntry> History, int Total, int High, int Medium, int Low,
+    IReadOnlyList<RiskHistoryEntry> History, int Total, int High, int Medium, int Low, int Resolved, int Unresolved,
     int HistoryPage, int HistoryTotal, int RegisterPage, int RegisterTotal)
 {
     public const int WeeklyPreviewSize = 5;

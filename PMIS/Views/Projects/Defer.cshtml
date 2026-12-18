@@ -1,0 +1,116 @@
+@model DeferralPage
+@{
+    var project = Model.Project;
+    var task = Model.Kind == ProjectDecisionKind.TaskDeferral;
+    var milestone = Model.Kind == ProjectDecisionKind.MilestoneDeferral;
+    var projectLevel = !task && !milestone;
+    var today = DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
+    var earliest = (DateOnly)ViewData["EarliestDeferralDate"]!;
+    ViewData["Title"] = task ? "Task Deferral" : milestone ? "Milestone Deferral" : "Project Deferral";
+}
+<header class="page-heading">
+    <div><h1>@ViewData["Title"]</h1><p>@(projectLevel ? project.ProjectCode : $"{project.ProjectName} · {Model.TargetName}")</p></div>
+    @if (task)
+    {
+        <a asp-controller="Tasks" asp-action="Details" asp-route-id="@Model.TargetId">Back to task</a>
+    }
+    else
+    {
+        <a asp-action="Details" asp-route-id="@project.ProjectID" asp-route-view="@(milestone ? "milestones" : "lifecycle")"
+           asp-route-milestoneId="@(milestone ? Model.TargetId : (int?)null)">Back to @(milestone ? "milestones" : "project")</a>
+    }
+</header>
+<section class="panel p-3 mb-3">
+    <dl class="update-grid mb-2">
+        @if (projectLevel)
+        {
+            <div><dt>Project Name</dt><dd>@project.ProjectName</dd></div>
+            <div><dt>Original Start Date</dt><dd>@((Model.History.LastOrDefault(item => item.PreviousStartDate.HasValue)?.PreviousStartDate
+                ?? DateOnly.FromDateTime(project.StartDate)).ToString("dd MMM yyyy"))</dd></div>
+        }
+        <div><dt>Status</dt><dd><span class="status-badge" data-status="@Model.CurrentStatus">@(projectLevel ? project.ProjectStatusLabel : Model.CurrentStatus)</span></dd></div>
+        @if (projectLevel)
+        {
+            <div><dt>Decision Authority</dt><dd>@(ViewData["DeferralSponsor"] is string sponsor
+                ? $"Project Sponsor · {sponsor}" : "Project Sponsor")</dd></div>
+        }
+        <div><dt>Current @(projectLevel ? "end date" : "deadline")</dt><dd>@Model.OriginalDate.ToString("dd MMM yyyy")</dd></div>
+    </dl>
+    @if (!projectLevel) { <p class="mb-0">@Model.ScheduleContext</p> }
+</section>
+@if (Model.CanSubmit)
+{
+    <section class="panel mb-3">
+        <header class="panel-heading"><h2>@(Model.CurrentStatus == Project.DeferredStatus ? "Request revised deferral" : "Request deferral")</h2></header>
+        <form asp-action="SubmitDeferral" asp-route-id="@project.ProjectID" method="post" class="p-3">
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+            @if (task) { <input type="hidden" name="taskId" value="@Model.TargetId" /> }
+            @if (milestone) { <input type="hidden" name="milestoneId" value="@Model.TargetId" /> }
+            <p class="field-note">Fields marked with * are required.</p>
+            <label for="deferral-reason" class="form-label">Reason <span aria-hidden="true">*</span></label>
+            <div class="mb-3">
+                @Html.TextArea("reason", null, new { id = "deferral-reason", @class = "form-control", maxlength = 1000, rows = 3, required = "required" })
+                @Html.ValidationMessage("reason", null, new { @class = "text-danger" })
+            </div>
+            <div class="field-pair mb-3">
+                <div>
+                    <label for="deferral-date" class="form-label">@(projectLevel
+                        ? (Model.CurrentStatus == "Upcoming" || Model.History.Any(item => item.PreviousStatus == "Upcoming" && item.Status == ProjectDecision.Approved)
+                            ? "Proposed Start Date" : "Proposed Resume Date")
+                        : "Proposed deadline") <span aria-hidden="true">*</span></label>
+                    @Html.TextBox("proposedDate", null, new { id = "deferral-date", type = "date", @class = "form-control", min = earliest.ToString("yyyy-MM-dd"), required = "required", aria_describedby = "deferral-date-help" })
+                    <div id="deferral-date-help" class="field-note">Earliest date @earliest.ToString("dd MMM yyyy")</div>
+                    @Html.ValidationMessage("proposedDate", null, new { @class = "text-danger" })
+                </div>
+                <div>
+                    <label for="deferral-review" class="form-label">Next Review Date <span aria-hidden="true">*</span></label>
+                    @Html.TextBox("reviewDate", null, new { id = "deferral-review", type = "date", @class = "form-control", min = today.ToString("yyyy-MM-dd"), required = "required" })
+                    @Html.ValidationMessage("reviewDate", null, new { @class = "text-danger" })
+                </div>
+            </div>
+            @if (projectLevel)
+            {
+                <label for="deferral-end" class="form-label">Proposed Project End Date</label>
+                @Html.TextBox("proposedProjectEnd", null, new { id = "deferral-end", type = "date", @class = "form-control", aria_describedby = "deferral-end-help" })
+                @Html.ValidationMessage("proposedProjectEnd", null, new { @class = "text-danger" })
+                <p id="deferral-end-help" class="field-note mb-3">Required only if the proposed start or resume date is after the current project end date.</p>
+            }
+            <label for="deferral-impact" class="form-label">Schedule impact <span aria-hidden="true">*</span></label>
+            <div class="mb-3">
+                @Html.TextArea("scheduleImpact", null, new { id = "deferral-impact", @class = "form-control", maxlength = 1000, rows = 3,
+                    placeholder = "Describe the effect on linked tasks, milestones, or the project end date.", required = "required" })
+                @Html.ValidationMessage("scheduleImpact", null, new { @class = "text-danger" })
+            </div>
+            <p class="field-note">@(projectLevel ? "The Project Sponsor reviews project deferrals." :
+                "The Project Manager reviews and approves these deferrals. Describe any impact on the linked milestone or project schedule.")</p>
+            <button class="btn btn-primary" type="submit">Submit deferral request</button>
+        </form>
+    </section>
+}
+<section class="panel" id="deferral-history">
+    <header class="panel-heading"><h2>Deferral history</h2></header>
+    @if (Model.History.Count == 0) { <p class="panel-empty">No deferrals recorded.</p> }
+    @foreach (var request in Model.History)
+    {
+        <article class="p-3 border-bottom" id="deferral-@request.Id">
+            <h3 class="h6">@(request.Status == ProjectDecision.Submitted ? "Deferral requested" : request.Resolution ?? request.Status)</h3>
+            <partial name="_DeferralHistory" model="request" />
+            @if (!string.IsNullOrWhiteSpace(request.DecisionReason))
+            {
+                <p class="text-break"><strong>Decision reason</strong> @request.DecisionReason</p>
+            }
+            @if (Model.CanResolve && request.Status == ProjectDecision.Approved && request.ResolvedAt is null)
+            {
+                @if (projectLevel)
+                {
+                    <partial name="_ProjectResumption" model='(request, ViewData["ProjectResumption"] as ProjectDecision, project.EndDate)' />
+                    <a asp-action="Decisions" asp-route-id="@project.ProjectID">Request project cancellation</a>
+                }
+                else
+                {
+                    <partial name="_ResolveDeferral" model="(request, true, request.ManagerReview)" />
+                }
+            }
+        </article>
+    }
+</section>

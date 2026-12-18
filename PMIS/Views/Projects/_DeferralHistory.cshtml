@@ -1,0 +1,51 @@
+@model ProjectDecision
+@{
+    var participants = (IReadOnlyDictionary<int, string>)ViewData["DecisionParticipants"]!;
+    var projectLevel = Model.Kind == ProjectDecisionKind.Deferral;
+    string Name(int id) => participants.GetValueOrDefault(id) ?? $"Account {id}";
+}
+<dl class="update-grid mb-2">
+    @if (projectLevel)
+    {
+        <div><dt>Project Name</dt><dd>@(Model.TargetName ?? ViewData["DeferralProjectName"] as string)</dd></div>
+        <div><dt>Status</dt><dd>@(Model.Resolution ?? (Model.Status switch
+            {
+                ProjectDecision.Approved => Project.DeferredStatus,
+                ProjectDecision.Submitted => "Deferral requested",
+                _ => Model.Status
+            }))</dd></div>
+    }
+    <div><dt>Reason</dt><dd class="text-break">@Model.Evidence</dd></div>
+    <div><dt>Requested by</dt><dd>@Name(Model.SubmittedById) · @JamaicaTime.FromUtc(Model.SubmittedAt).ToString("dd MMM yyyy")</dd></div>
+    <div><dt>Decision Authority</dt><dd>@(Model.ManagerReview ? "Project Manager" : "Project Sponsor")</dd></div>
+    @if (Model.PreviousEndDate is DateOnly original)
+    {
+        <div><dt>Original deadline</dt><dd>@original.ToString("dd MMM yyyy") @if (Model.WasOverdue) { <span class="badge text-bg-danger">Overdue at deferral</span> }</dd></div>
+    }
+    @if (Model.PreviousStartDate is DateOnly start)
+    {
+        <div><dt>Original Start Date</dt><dd>@start.ToString("dd MMM yyyy")</dd></div>
+    }
+    @if (Model.ProposedResumeDate is DateOnly resume)
+    {
+        <div><dt>@(Model.PreviousStatus == "Upcoming" ? "Proposed Start Date" : "Proposed Resume Date")</dt><dd>@resume.ToString("dd MMM yyyy")</dd></div>
+    }
+    @if (Model.ProposedEndDate is DateOnly end)
+    {
+        <div><dt>@(Model.Status == ProjectDecision.Approved ? "Approved deadline" : "Proposed deadline")</dt><dd>@end.ToString("dd MMM yyyy")</dd></div>
+    }
+    @if (Model.ReviewDate is DateOnly review)
+    {
+        <div><dt>Next Review Date</dt><dd>@review.ToString("dd MMM yyyy")</dd></div>
+    }
+    @if (Model.DecidedById is int approver && Model.DecidedAt is DateTime decided)
+    {
+        <div><dt>Decided by</dt><dd>@Name(approver) · @JamaicaTime.FromUtc(decided).ToString("dd MMM yyyy")</dd></div>
+    }
+    @if (Model.ResolvedById is int resolver && Model.ResolvedAt is DateTime resolved)
+    {
+        <div><dt>@Model.Resolution by</dt><dd>@Name(resolver) · @JamaicaTime.FromUtc(resolved).ToString("dd MMM yyyy")</dd></div>
+    }
+</dl>
+@if (!string.IsNullOrWhiteSpace(Model.ScheduleImpact)) { <p class="text-break mb-2"><strong>Schedule impact</strong> @Model.ScheduleImpact</p> }
+@if (!string.IsNullOrWhiteSpace(Model.ResolutionReason)) { <p class="text-break mb-2"><strong>Resolution reason</strong> @Model.ResolutionReason</p> }

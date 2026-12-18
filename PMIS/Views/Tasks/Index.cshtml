@@ -33,7 +33,7 @@
         </select>
         <label class="visually-hidden" for="taskStatus">Status</label>
         <select id="taskStatus" name="status" class="form-select"><option value="">All statuses</option>
-            @foreach (var status in ProjectTask.Statuses)
+            @foreach (var status in ProjectTask.Statuses.Append(ProjectTask.DeferredStatus).Append(ProjectTask.CancelledStatus))
             { <option selected="@(status == Model.Status)">@status</option> }
         </select>
         <label class="visually-hidden" for="taskAssignee">Assignee</label>
@@ -82,7 +82,7 @@ else
                                 <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@task.ProjectId"
                                    class="btn btn-outline-primary" aria-label="Request resources for @task.Subject" title="Request resources"><i class="bi bi-cart3" aria-hidden="true"></i></a>
                             }
-                            @if (task.Status != ProjectTask.CancelledStatus && task.Project?.ProjectStatus != Project.DeferredStatus &&
+                            @if (task.Status is not (ProjectTask.CancelledStatus or ProjectTask.DeferredStatus) && task.Project?.ProjectStatus != Project.DeferredStatus &&
                                 (canDelete || task.AssignedUserIds.Any(id => accountId == id.ToString())))
                             {
                                 <a asp-action="Edit" asp-route-id="@task.Id" asp-route-fromList="true" class="btn btn-outline-secondary" aria-label="Edit @task.Subject" title="Edit task"><i class="bi bi-pencil-square" aria-hidden="true"></i></a>
@@ -91,7 +91,8 @@ else
                             {
                                 <a asp-action="Details" asp-route-id="@task.Id" class="btn btn-outline-secondary">Open task</a>
                             }
-                            @if (canDelete && task.Project?.ProjectStatus is not ("Completed" or Project.CancelledStatus or Project.DeferredStatus))
+                            @if (canDelete && task.Status != ProjectTask.DeferredStatus &&
+                                task.Project?.ProjectStatus is not ("Completed" or Project.CancelledStatus or Project.DeferredStatus))
                             {
                                 <partial name="_TaskActions" model='(task, "list")' />
                             }

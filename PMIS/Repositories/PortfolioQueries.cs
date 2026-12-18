@@ -19,9 +19,9 @@ public static class PortfolioQueries
         where !earliestDate.HasValue || milestone.TargetDate >= earliestDate
         orderby milestone.TargetDate, milestone.Id
         select new MilestoneScheduleEntry(milestone, project.ProjectName, project.ManagerID,
-            project.Tasks.Count(task => task.MilestoneId == milestone.Id),
+            project.Tasks.Count(task => task.MilestoneId == milestone.Id && task.Status != ProjectTask.CancelledStatus),
             project.Tasks.Count(task => task.MilestoneId == milestone.Id && task.Status == ProjectTask.CompletedStatus),
-            project.Tasks.Any(task => task.MilestoneId == milestone.Id && task.Status != "Not Started"));
+            project.Tasks.Any(task => task.MilestoneId == milestone.Id && task.Status != "Not Started" && task.Status != ProjectTask.CancelledStatus));
 
     public static async Task<IReadOnlyList<PortfolioMilestone>> UpcomingMilestonesAsync(
         this IQueryable<Project> projects, DateTime today)

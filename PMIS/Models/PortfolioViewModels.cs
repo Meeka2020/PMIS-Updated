@@ -17,7 +17,7 @@ public record PortfolioMilestone(int ProjectId, string ProjectName, string Title
 {
     public decimal? Progress => ProjectMilestone.CalculateProgress(CompletedTasks, TaskCount);
 
-    public bool IsUpcoming(DateTime today) => Status != "Completed" && TargetDate.Date >= today.Date;
+    public bool IsUpcoming(DateTime today) => Status is not ("Completed" or "Deferred" or "Cancelled") && TargetDate.Date >= today.Date;
     public bool IsDueSoon(DateTime today) => IsUpcoming(today) && TargetDate.Date < today.Date.AddDays(7);
 }
 

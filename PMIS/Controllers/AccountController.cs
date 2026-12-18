@@ -43,7 +43,12 @@ public class AccountController(
         return View(form);
     }
 
-    [HttpPost, SponsorAccess]
+    [HttpGet, AllowAnonymous, SponsorAccess, ActionName(nameof(Logout))]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult ConfirmLogout() =>
+        User.Identity?.IsAuthenticated == true ? View("Logout") : RedirectToAction(nameof(Login));
+
+    [Authorize, HttpPost, SponsorAccess]
     public async Task<IActionResult> Logout()
     {
         await signIn.SignOutAsync();

@@ -28,7 +28,7 @@
     {
         ("Home", "house-door", "Dashboard", "Index", Role.ProjectSponsor),
         ("Charter Reviews", "file-earmark-check", "Projects", "Charters", Role.ProjectSponsor),
-        ("Project Decisions", "clipboard-check", "Projects", "DecisionQueue", Role.ProjectSponsor)
+        ("Changes and Closeout", "clipboard-check", "Projects", "DecisionQueue", Role.ProjectSponsor)
     };
     var visibleNavigation = sponsorWorkspace ? sponsorItems : items.Where(item => item.Roles.Split(',').Any(User.IsInRole)).ToArray();
 }

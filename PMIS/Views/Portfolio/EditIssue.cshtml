@@ -40,7 +40,9 @@
         @if (issue is null)
         {
             <p class="col-12 field-note">Describe a problem that has already happened, such as an overdue task or missed milestone.
-                <a asp-action="CreateRisk" asp-route-projectId="@Model.ProjectId">Record a risk</a> for a problem that might happen.</p>
+                <a asp-action="CreateRisk" asp-route-projectId="@Model.ProjectId" asp-route-taskId="@Model.TaskId"
+                   asp-route-milestoneId="@Model.MilestoneId">Report a risk</a> for a problem that might happen.</p>
+            <div class="col-12"><partial name="_RiskIssueExamples" /></div>
             <div class="col-12"><partial name="_ReportingWork" /></div>
         }
         else if (issue.SourceTaskId.HasValue || issue.SourceMilestoneId.HasValue)
@@ -57,7 +59,7 @@
                 }
             </div>
         }
-        <div class="col-md-6"><label asp-for="Title" class="form-label"></label><input asp-for="Title" class="form-control" /><span asp-validation-for="Title" class="text-danger"></span></div>
+        <div class="col-12"><label asp-for="Title" class="form-label"></label><textarea asp-for="Title" class="form-control" rows="2" maxlength="200" aria-describedby="issue-title-error"></textarea><span asp-validation-for="Title" id="issue-title-error" class="text-danger"></span></div>
         <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="@(issue is null ? 5 : 3)"></textarea><span asp-validation-for="Description" class="text-danger"></span></div>
         <div class="col-md-6"><label asp-for="Severity" class="form-label"></label><select asp-for="Severity" asp-items="Html.GetEnumSelectList<IssueSeverity>()" class="form-select"></select><span asp-validation-for="Severity" class="text-danger"></span></div>
         @if (issue is not null)

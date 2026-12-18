@@ -1,0 +1,44 @@
+@model (IReadOnlyList<ProjectDecision> Requests, Project? Project, int? SelectedId)
+@{
+    var participants = ViewData["DecisionParticipants"] as IReadOnlyDictionary<int, string>;
+}
+<div class="table-responsive table-scroll panel-table border-bottom" role="region" aria-label="Project requests and decisions" tabindex="0">
+    <table class="table table-hover align-middle mb-0">
+        <thead>
+            <tr>
+                <th scope="col">Project</th>
+                <th scope="col">Request</th>
+                <th scope="col">Status</th>
+                @if (participants is not null)
+                {
+                    <th scope="col">Submitted by</th>
+                }
+                <th scope="col">Submitted</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var request in Model.Requests)
+            {
+                var project = Model.Project ?? request.Project;
+                var selected = request.Id == Model.SelectedId;
+                <tr class="@(selected ? "table-active" : null)">
+                    <td>@project.ProjectName <small class="d-block">@project.ProjectCode</small></td>
+                    <th scope="row">
+                        <a id="decision-link-@request.Id" asp-action="Decisions" asp-route-id="@request.ProjectId"
+                           asp-route-requestId="@request.Id" asp-fragment="@($"request-{request.Id}")" aria-current="@(selected ? "true" : null)">
+                            @request.KindLabel @if (!string.IsNullOrWhiteSpace(request.TargetName) && request.TargetName != project.ProjectName)
+                            { <span>· @request.TargetName</span> }
+                            <span> #@request.Id</span>
+                        </a>
+                    </th>
+                    <td><span class="status-badge">@request.DecisionStatusLabel</span></td>
+                    @if (participants is not null)
+                    {
+                        <td>@(participants.GetValueOrDefault(request.SubmittedById) ?? "Assigned user")</td>
+                    }
+                    <td class="text-nowrap"><time>@JamaicaTime.FromUtc(request.SubmittedAt).ToString("dd MMM yyyy h:mm tt")</time></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

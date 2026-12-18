@@ -51,7 +51,7 @@ public class PMISDbContext(DbContextOptions<PMISDbContext> options)
         builder.Entity<PhaseReview>().HasMany(review => review.Documents).WithOne()
             .HasForeignKey(document => document.PhaseReviewId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<ProjectCharter>().HasKey(charter => charter.ProjectId);
-        builder.Entity<ProjectDecision>().HasIndex(decision => new { decision.ProjectId, decision.Kind })
+        builder.Entity<ProjectDecision>().HasIndex(decision => new { decision.ProjectId, decision.Kind, decision.TargetId })
             .IsUnique().HasFilter("[Status] = N'Submitted'");
         builder.Entity<ProjectDateChange>().HasOne<Project>().WithMany().HasForeignKey(item => item.ProjectId);
         builder.Entity<MilestoneDateRequest>().HasOne<ProjectMilestone>().WithMany().HasForeignKey(item => item.MilestoneId);

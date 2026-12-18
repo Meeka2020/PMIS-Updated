@@ -64,7 +64,8 @@
                                 @if (movement.RequestId == null && movement.Type is
                                     (StockMovementType.Receipt or StockMovementType.AdjustmentIncrease or StockMovementType.AdjustmentDecrease))
                                 {
-                                    <form asp-action="SetReceiptDeleted" asp-route-id="@movement.Id" asp-route-receipts="@receipts" method="post">
+                                    <form asp-action="SetReceiptDeleted" asp-route-id="@movement.Id" asp-route-receipts="@receipts" method="post"
+                                          data-confirm-delete='@(deleted ? null : "Delete this movement and reverse its stock adjustment? You can restore it from stock history.")'>
                                         <button type="submit" name="deleted" value="@(deleted ? "false" : "true")"
                                                 class="stock-history-action @(deleted ? "text-primary" : "text-danger")"
                                                 title="@(deleted ? "Undo delete" : "Delete movement")"
@@ -76,7 +77,7 @@
                                 else if (movement.RequestId != null && !deleted)
                                 {
                                     <form asp-action="DeleteRequestMovement" asp-route-id="@movement.Id" method="post"
-                                          onsubmit="return confirm('Delete this movement and reverse its effect on the stock and request?');">
+                                          data-confirm-delete="Delete this movement and reverse its effect on the stock and request?">
                                         <button type="submit" class="stock-history-action text-danger" title="Delete movement"
                                                 aria-label="Delete @movement.MovementLabel for request @movement.RequestId">
                                             <i class="bi bi-trash" aria-hidden="true"></i>

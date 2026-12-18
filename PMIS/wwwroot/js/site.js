@@ -4,6 +4,11 @@ const closeButton = navigation?.querySelector('[data-nav-close]');
 const scrim = document.querySelector('.nav-scrim');
 const workspaceBody = document.querySelector('.workspace-body');
 
+document.addEventListener('submit', event => {
+    const message = event.submitter?.dataset.confirmDelete ?? event.target.dataset.confirmDelete;
+    if (message && !window.confirm(message)) event.preventDefault();
+});
+
 if (navigation && menuButton && closeButton && scrim && workspaceBody) {
     const narrow = window.matchMedia('(max-width: 58rem)');
     const setMenu = (open, restoreFocus = false) => {
@@ -103,6 +108,78 @@ document.querySelectorAll('[data-project-date]').forEach(group => {
         if (picker.value) setField(picker.value.split('-').reverse().join('/'));
         if (currentCalendar) picker.value = '';
     });
+});
+
+document.querySelectorAll('input[type="date"][name]').forEach(picker => {
+    const label = picker.labels[0]?.textContent.trim();
+    const displayDate = value => value ? value.split('-').reverse().join('/') : '';
+    const group = document.createElement('div');
+    group.className = 'project-date-input';
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.id = picker.id;
+    field.className = picker.className;
+    for (const margin of ['mb-2', 'mb-3']) {
+        if (field.classList.contains(margin)) {
+            field.classList.remove(margin);
+            group.classList.add(margin);
+        }
+    }
+    field.placeholder = 'DD/MM/YYYY';
+    field.autocomplete = 'off';
+    field.defaultValue = displayDate(picker.defaultValue);
+    field.value = displayDate(picker.value);
+    if (picker.hasAttribute('aria-describedby'))
+        field.setAttribute('aria-describedby', picker.getAttribute('aria-describedby'));
+
+    const calendar = document.createElement('span');
+    calendar.className = 'project-date-picker';
+    const icon = document.createElement('i');
+    icon.className = 'bi bi-calendar3';
+    icon.setAttribute('aria-hidden', 'true');
+    picker.before(group);
+    picker.id = `${field.id}-calendar`;
+    picker.className = '';
+    picker.setAttribute('aria-label', label ? `Choose ${label.toLowerCase()} from calendar` : 'Choose date from calendar');
+    calendar.append(icon, picker);
+    group.append(field, calendar);
+
+    const syncPicker = () => {
+        const value = field.value.trim();
+        const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+        const iso = parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : value;
+        picker.value = iso;
+        let message = '';
+        if (value && !picker.value) message = 'Enter a valid date in DD/MM/YYYY format.';
+        else if (picker.value && picker.validity.rangeUnderflow)
+            message = `Enter ${displayDate(picker.min)} or a later date.`;
+        else if (picker.value && picker.validity.rangeOverflow)
+            message = `Enter ${displayDate(picker.max)} or an earlier date.`;
+        field.setCustomValidity(message);
+        if (message) picker.value = '';
+    };
+    const syncAvailability = () => {
+        field.required = picker.required;
+        field.disabled = picker.disabled;
+        field.readOnly = picker.readOnly;
+        calendar.hidden = picker.readOnly;
+        syncPicker();
+    };
+    field.addEventListener('input', syncPicker);
+    picker.addEventListener('change', () => {
+        field.value = displayDate(picker.value);
+        field.setCustomValidity('');
+    });
+    picker.form?.addEventListener('reset', () => {
+        requestAnimationFrame(() => {
+            field.value = displayDate(picker.value);
+            syncAvailability();
+        });
+    });
+    new MutationObserver(syncAvailability).observe(picker, {
+        attributes: true, attributeFilter: ['disabled', 'required', 'readonly', 'min', 'max']
+    });
+    syncAvailability();
 });
 
 document.querySelectorAll('select[data-formation-search]').forEach(select => {

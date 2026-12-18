@@ -12,7 +12,9 @@
 </header>
 <form asp-action="CreateRisk" asp-route-projectId="@project.ProjectID" method="post" class="panel p-3">
     <p class="field-note">Describe what might happen and how it could affect the work. For a missed deadline or another problem that has already happened,
-        <a asp-action="EditIssue" asp-route-projectId="@project.ProjectID">report an issue</a>.</p>
+        <a asp-action="EditIssue" asp-route-projectId="@project.ProjectID" asp-route-taskId="@Model.TaskId"
+           asp-route-milestoneId="@Model.MilestoneId">report an issue</a>.</p>
+    <partial name="_RiskIssueExamples" />
     <div asp-validation-summary="All" class="text-danger" role="alert"></div>
     <label asp-for="Title" class="form-label"></label>
     <input asp-for="Title" class="form-control mb-3" maxlength="200" required />

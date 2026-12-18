@@ -207,7 +207,8 @@ public partial class TasksController
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
         var mayModerate = CanManageTask();
-        var deleted = await DiscussionTasks(accountId).Where(task => task.Id == id && task.Status != ProjectTask.CancelledStatus && task.Project!.ProjectStatus != Project.DeferredStatus)
+        var deleted = await DiscussionTasks(accountId).Where(task => task.Id == id && task.Status != ProjectTask.CancelledStatus &&
+                task.Status != ProjectTask.DeferredStatus && task.Project!.ProjectStatus != Project.DeferredStatus)
             .SelectMany(task => task.Comments.Where(comment => comment.Id == commentId && !comment.IsDeliverable &&
                 (comment.AuthorId == accountId || (mayModerate && (!comment.IsPrivateUpdate || task.Project!.ManagerID == accountId)))))
             .ExecuteUpdateAsync(setters => setters
@@ -219,7 +220,7 @@ public partial class TasksController
     }
 
     private static bool TaskWorkPaused(ProjectTask task) =>
-        task.Status == ProjectTask.CancelledStatus || task.Project!.ProjectStatus == Project.DeferredStatus;
+        task.Status is ProjectTask.CancelledStatus or ProjectTask.DeferredStatus || task.Project!.ProjectStatus == Project.DeferredStatus;
 
     private bool CanManageTask() => Role.DepartmentManagers.Split(',').Any(User.IsInRole);
 
@@ -284,6 +285,15 @@ public partial class TasksController
             task.Project!.ProjectStatus is "Upcoming" or "Active" or "Delayed";
         ViewData["CanRecordTaskRisk"] = canReport;
         ViewData["CanLogTaskIssue"] = canReport && (permissions?.TeamCanLogTaskIssues ?? true);
+        if (viewerId != 0 && (assigned || projectManager))
+        {
+            var deferrals = db.ProjectDecisions.AsNoTracking()
+                .Where(item => item.ProjectId == task.ProjectId && item.Kind == ProjectDecisionKind.TaskDeferral && item.TargetId == task.Id);
+            ViewData["TaskDeferral"] = await deferrals.OrderByDescending(item => item.Id).FirstOrDefaultAsync();
+            ViewData["TaskOverdueAtDeferral"] = await deferrals.AnyAsync(item => item.Status == ProjectDecision.Approved && item.WasOverdue);
+            ViewData["CanOpenTaskDeferral"] = (projectManager || Role.IsTaskContributor(User) && assigned) &&
+                (task.Status != ProjectTask.CompletedStatus || ViewData["TaskDeferral"] is not null);
+        }
         return View(nameof(Details), task);
     }
 

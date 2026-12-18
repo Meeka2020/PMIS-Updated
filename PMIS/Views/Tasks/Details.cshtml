@@ -14,7 +14,9 @@
     var canSetStatus = ViewData["CanSetStatus"] is true;
     var canSubmitDeliverable = ViewData["CanSubmitDeliverable"] is true;
     var canLogIssue = ViewData["CanLogTaskIssue"] is true;
+    var canReportRisk = ViewData["CanRecordTaskRisk"] is true;
     var cancelled = Model.Status == ProjectTask.CancelledStatus;
+    var taskDeferral = ViewData["TaskDeferral"] as ProjectDecision;
     var discussionWritable = !cancelled && project.ProjectStatus != Project.DeferredStatus;
     var overdue = !cancelled && Model.Status != ProjectTask.CompletedStatus && Model.EndDate.Date < DateTime.Today;
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
@@ -25,7 +27,7 @@
     var messages = (IReadOnlyList<TaskComment>)ViewData["TaskMessages"]!;
     var deliverables = messages.Where(item => item.IsDeliverable).Reverse().ToArray();
     var comments = messages.Where(item => !item.IsDeliverable).ToArray();
-    var showDelivery = canReadUpdates && (canSubmitDeliverable || canLogIssue || deliverables.Length > 0);
+    var showDelivery = canReadUpdates && (canSubmitDeliverable || canLogIssue || canReportRisk || deliverables.Length > 0);
     var taskNotes = ViewData.ModelState.TryGetValue("notes", out var attemptedNotes) ? attemptedNotes.AttemptedValue : Model.Notes;
     string NameFor(int id) => names.GetValueOrDefault(id) ?? "Account";
 }
@@ -41,6 +43,11 @@
         <div class="task-title-row">
             <h1>@Model.Subject</h1><span class="status-badge" data-status="@Model.Status">@Model.Status</span>
             @if (overdue) { <span class="badge text-bg-danger">Overdue</span> }
+            @if (taskDeferral?.Status == ProjectDecision.Submitted) { <span class="status-badge">Deferral requested</span> }
+            @if (ViewData["TaskOverdueAtDeferral"] is true)
+            {
+                <span class="badge text-bg-danger">Overdue at deferral</span>
+            }
             @if (manager && project.ProjectStatus != "Completed")
             {
                 <partial name="_TaskActions" model='(Model, "details")' />
@@ -60,24 +67,33 @@
             {
                 <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@project.ProjectID">View project risks</a>
             }
-            @if (ViewData["CanRecordTaskRisk"] is true)
-            {
-                <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@project.ProjectID" asp-route-taskId="@Model.Id">Record risk</a>
-            }
             @if (manager)
             {
                 <a asp-action="Edit" asp-route-id="@Model.Id">Edit task dates</a>
             }
             @if (showDelivery)
             {
-                <a href="#task-delivery">Deliverables and issues</a>
+                <a href="#task-delivery">Deliverables, risks and issues</a>
             }
         </div>
     </header>
     <div class="task-details-scroll portfolio-scroll-edge" role="region" aria-label="Task details, discussion, deliverables and issues" tabindex="0">
     <div class="task-workspace-grid">
         <section class="panel" aria-labelledby="task-fields-heading">
-            <header class="panel-heading"><h2 id="task-fields-heading">Task details</h2></header>
+            <header class="panel-heading">
+                <h2 id="task-fields-heading">Task details</h2>
+                @if (ViewData["CanOpenTaskDeferral"] is true)
+                {
+                    <div>
+                        <a class="btn btn-sm btn-primary" asp-controller="Projects" asp-action="Defer"
+                           asp-route-id="@project.ProjectID" asp-route-taskId="@Model.Id"
+                           asp-route-deferralId="@taskDeferral?.Id" asp-fragment="@(taskDeferral is null ? null : $"deferral-{taskDeferral.Id}")">
+                            <i class="bi bi-calendar-event" aria-hidden="true"></i>
+                            @(taskDeferral is null ? "Request deferral" : "View deferral")
+                        </a>
+                    </div>
+                }
+            </header>
             <fieldset class="task-workspace-body" disabled="@(!canEditTask)">
                 <form id="task-fields" asp-action="SaveDetails" asp-route-id="@Model.Id" method="post">
                     <input type="hidden" name="version" value="@Model.Version" />
@@ -85,6 +101,7 @@
                     <div class="task-field-grid">
                         <div><label for="task-status" class="form-label">Status</label><select id="task-status" name="status" class="form-select" disabled="@(!canSetStatus)">
                             @if (cancelled) { <option selected>Cancelled</option> }
+                            @if (Model.Status == ProjectTask.DeferredStatus) { <option selected>Deferred</option> }
                             @foreach (var option in ProjectTask.Statuses) { <option selected="@(option == Model.Status)">@option</option> }
                         </select></div>
                         <div><label for="task-priority" class="form-label">Priority</label><select id="task-priority" name="priority" class="form-select" disabled="@(!canEditTask)">
@@ -144,7 +161,8 @@
                                 <button class="task-checklist-icon" type="submit" name="operation" value="up" disabled="@(index == 0)" title="Move up" aria-label="Move @item.Text up"><i class="bi bi-chevron-up" aria-hidden="true"></i></button>
                                 <button class="task-checklist-icon" type="submit" name="operation" value="down" disabled="@(index == checklist.Length - 1)" title="Move down" aria-label="Move @item.Text down"><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
                                 <button class="task-checklist-icon" type="button" data-checklist-add-after="@item.Id" title="Add item below" aria-label="Add an item after @item.Text"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
-                                <button class="task-checklist-icon task-checklist-delete" type="submit" name="operation" value="remove" title="Delete item" aria-label="Delete @item.Text"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                <button class="task-checklist-icon task-checklist-delete" type="submit" name="operation" value="remove" title="Delete item"
+                                        aria-label="Delete @item.Text" data-confirm-delete="Permanently delete this checklist item?"><i class="bi bi-trash" aria-hidden="true"></i></button>
                             </span>
                         </form>
                     }
@@ -220,7 +238,7 @@
                                 <time datetime="@comment.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")">@comment.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
                                 @if (discussionWritable && (manager || accountId == comment.AuthorId.ToString()))
                                 {
-                                    <form asp-action="DeleteComment" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('Delete this message?');">
+                                    <form asp-action="DeleteComment" asp-route-id="@Model.Id" method="post" data-confirm-delete="Delete this discussion message?">
                                         <input type="hidden" name="commentId" value="@comment.Id" />
                                         <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete message" aria-label="Delete message"><i class="bi bi-trash" aria-hidden="true"></i></button>
                                     </form>
@@ -255,31 +273,31 @@
     @if (showDelivery)
     {
         <section class="panel mt-3" id="task-delivery" aria-labelledby="task-delivery-heading">
-            <header class="panel-heading"><h2 id="task-delivery-heading">Deliverables and issues</h2></header>
+            <header class="panel-heading"><h2 id="task-delivery-heading">Deliverables, risks and issues</h2></header>
             <div class="task-workspace-body">
-                @if (canSubmitDeliverable || canLogIssue)
+                @if (canReportRisk || canLogIssue)
                 {
-                    <div class="field-pair mb-3">
-                        @if (canSubmitDeliverable)
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        @if (canReportRisk)
                         {
-                        <form asp-action="SubmitDeliverable" asp-route-id="@Model.Id" method="post">
-                            <label class="form-label" for="deliverable-evidence">Deliverable summary or document reference</label>
-                            <textarea class="form-control mb-2" id="deliverable-evidence" name="evidence" rows="4" maxlength="2000" required></textarea>
-                            <button class="btn btn-primary" type="submit">Submit deliverable</button>
-                        </form>
+                            <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@project.ProjectID"
+                               asp-route-taskId="@Model.Id" class="btn btn-outline-primary">Report risk</a>
                         }
                         @if (canLogIssue)
                         {
-                        <form asp-action="LogTaskIssue" asp-route-id="@Model.Id" method="post">
-                                <p class="field-note">Report a problem that has already happened.</p>
-                            <label class="form-label" for="task-issue-title">Issue title</label>
-                            <input class="form-control mb-2" id="task-issue-title" name="title" maxlength="200" required />
-                            <label class="form-label" for="task-issue-description">Describe the issue</label>
-                            <textarea class="form-control mb-2" id="task-issue-description" name="description" rows="4" maxlength="4000" required></textarea>
-                            <button class="btn btn-outline-primary" type="submit">Log issue</button>
-                        </form>
+                            <a asp-controller="Portfolio" asp-action="EditIssue" asp-route-projectId="@project.ProjectID"
+                               asp-route-taskId="@Model.Id" class="btn btn-outline-primary">Report issue</a>
                         }
                     </div>
+                    <partial name="_RiskIssueExamples" />
+                }
+                @if (canSubmitDeliverable)
+                {
+                    <form asp-action="SubmitDeliverable" asp-route-id="@Model.Id" method="post" class="mb-3">
+                        <label class="form-label" for="deliverable-evidence">Deliverable summary or document reference</label>
+                        <textarea class="form-control mb-2" id="deliverable-evidence" name="evidence" rows="4" maxlength="2000" required></textarea>
+                        <button class="btn btn-primary" type="submit">Submit deliverable</button>
+                    </form>
                 }
                 <h3 class="h6">Submitted deliverables</h3>
                 @if (deliverables.Length == 0) { <p class="field-note">No deliverables submitted.</p> }

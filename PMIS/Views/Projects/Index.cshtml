@@ -2,6 +2,7 @@
 @{
     ViewData["Title"] = "Projects";
     var upcomingMilestones = ViewData["UpcomingProjectMilestones"] as IReadOnlyList<PortfolioMilestone>;
+    var deferrals = ViewData["ProjectDirectoryDeferrals"] as IReadOnlyList<ProjectDecision>;
     var filtered = Model.Search.Length > 0 || !string.IsNullOrWhiteSpace(Model.Status) || !string.IsNullOrWhiteSpace(Model.Division);
     var listContext = new Dictionary<string, string>();
     if (Model.Status is { Length: > 0 }) listContext["listStatus"] = Model.Status;
@@ -32,7 +33,7 @@
         }
     </div>
 </header>
-<div class="panel project-directory @(upcomingMilestones is null ? "directory-fill" : null)">
+<div class="panel project-directory @(upcomingMilestones is null && deferrals is null ? "directory-fill" : null)">
     <nav class="section-tabs" aria-label="Project status">
         <a asp-action="Index" asp-route-search="@Model.Search" asp-route-division="@Model.Division" aria-current="@(string.IsNullOrEmpty(Model.Status) ? "page" : null)">All projects <span>@Model.StatusCounts.Values.Sum()</span></a>
         @foreach (var status in Project.Statuses.Concat(Model.StatusCounts.ContainsKey(Project.CancelledStatus) ? new[] { Project.CancelledStatus } : Array.Empty<string>()))
@@ -50,6 +51,37 @@
         <div class="filter-actions"><button class="btn btn-outline-primary" type="submit"><i class="bi bi-funnel" aria-hidden="true"></i>Apply filters</button>
         @if (filtered) { <a asp-action="Index" class="btn btn-outline-secondary">Clear filters</a> }</div>
     </form>
+    @if (deferrals is not null)
+    {
+        <section aria-labelledby="directory-deferrals">
+            <header class="panel-heading">
+                <h2 id="directory-deferrals">Deferral requests and deferred work <span class="status-badge">@deferrals.Count</span></h2>
+                <a asp-action="DeferralRequests">View pending requests</a>
+            </header>
+            @if (deferrals.Count == 0) { <p class="panel-empty">No pending or active deferrals for these projects.</p> }
+            @foreach (var request in deferrals)
+            {
+                <article class="p-3 border-bottom">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div>
+                            <h3 class="h6 mb-1">@(request.TargetName ?? request.Project.ProjectName) · @request.KindLabel</h3>
+                            @if (request.Kind != ProjectDecisionKind.Deferral) { <p class="mb-1">@request.Project.ProjectName</p> }
+                        </div>
+                        <a asp-action="Decisions" asp-route-id="@request.ProjectId" asp-route-requestId="@request.Id" asp-fragment="@($"request-{request.Id}")"
+                           class="btn btn-sm btn-outline-primary">@(request.Status == ProjectDecision.Submitted && request.ManagerReview
+                               ? "Review request" : "View decision")</a>
+                    </div>
+                    <p class="mb-2"><span class="status-badge">@(request.Status == ProjectDecision.Approved ? "Deferred" :
+                        request.ManagerReview ? "Awaiting Manager decision" : "Awaiting Sponsor decision")</span></p>
+                    <partial name="_DeferralHistory" model="request" />
+                    @if (!string.IsNullOrWhiteSpace(request.DecisionReason))
+                    {
+                        <p class="mb-0 text-break"><strong>Decision reason</strong> @request.DecisionReason</p>
+                    }
+                </article>
+            }
+        </section>
+    }
     @if (upcomingMilestones is not null)
     {
         <partial name="_UpcomingMilestones" model="upcomingMilestones" />
@@ -57,8 +89,12 @@
     @if (Model.Projects.Count == 0)
     {
         <section class="panel-empty">
-            <h2 class="h5">@(upcomingMilestones is not null ? "No upcoming projects" : filtered ? "No matching projects" : "No projects yet")</h2>
-            <p class="text-muted mb-0">@(upcomingMilestones is not null ? "This project status applies to projects that are waiting to start." : filtered ? "Clear the filters or try a different project name or code." : "Projects will appear here when you have access to them.")</p>
+            <h2 class="h5">@(Model.Status == Project.DeferredStatus ? "No whole projects are deferred" :
+                upcomingMilestones is not null ? "No upcoming projects" : filtered ? "No matching projects" : "No projects yet")</h2>
+            @if (Model.Status != Project.DeferredStatus)
+            {
+                <p class="text-muted mb-0">@(upcomingMilestones is not null ? "This project status applies to projects that are waiting to start." : filtered ? "Clear the filters or try a different project name or code." : "Projects will appear here when you have access to them.")</p>
+            }
         </section>
     }
     else

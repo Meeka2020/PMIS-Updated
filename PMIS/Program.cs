@@ -38,6 +38,14 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
     options.SlidingExpiration = true;
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        var loggingOut = HttpMethods.IsPost(context.Request.Method) &&
+            string.Equals(context.Request.RouteValues["controller"] as string, "Account", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(context.Request.RouteValues["action"] as string, "Logout", StringComparison.OrdinalIgnoreCase);
+        context.Response.Redirect(loggingOut ? context.Request.PathBase + options.LoginPath : context.RedirectUri);
+        return Task.CompletedTask;
+    };
     options.Events.OnCheckSlidingExpiration = context =>
     {
         context.ShouldRenew = true;

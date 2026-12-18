@@ -30,6 +30,33 @@ IF COL_LENGTH(N'dbo.ProjectDecisions', N'PreviousEndDate') IS NULL
 IF COL_LENGTH(N'dbo.ProjectDecisions', N'ExtensionSponsorId') IS NULL
     ALTER TABLE dbo.ProjectDecisions ADD ExtensionSponsorId int NULL;
 
+IF COL_LENGTH(N'dbo.ProjectDecisions', N'TargetId') IS NULL
+    ALTER TABLE dbo.ProjectDecisions ADD
+        TargetId int NOT NULL CONSTRAINT DF_ProjectDecisions_TargetId DEFAULT 0,
+        TargetName nvarchar(200) NULL,
+        ManagerReview bit NOT NULL CONSTRAINT DF_ProjectDecisions_ManagerReview DEFAULT 0,
+        TargetVersion uniqueidentifier NULL,
+        PreviousStartDate date NULL, ProposedResumeDate date NULL, ReviewDate date NULL,
+        ScheduleImpact nvarchar(1000) NULL, PreviousStatus nvarchar(32) NULL,
+        WasOverdue bit NOT NULL CONSTRAINT DF_ProjectDecisions_WasOverdue DEFAULT 0,
+        ResolvedAt datetime2 NULL, ResolvedById int NULL, Resolution nvarchar(24) NULL, ResolutionReason nvarchar(1000) NULL;
+
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.ProjectDecisions') AND name = N'IX_ProjectDecisions_ProjectId_Kind')
+    DROP INDEX IX_ProjectDecisions_ProjectId_Kind ON dbo.ProjectDecisions;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.ProjectDecisions') AND name = N'IX_ProjectDecisions_ProjectId_Kind_TargetId')
+    EXEC(N'CREATE UNIQUE INDEX IX_ProjectDecisions_ProjectId_Kind_TargetId ON dbo.ProjectDecisions (ProjectId, Kind, TargetId)
+        WHERE Status = N''Submitted'';');
+
+IF COL_LENGTH(N'dbo.Milestones', N'WorkStatus') IS NULL
+    ALTER TABLE dbo.Milestones ADD WorkStatus nvarchar(24) NULL;
+IF COL_LENGTH(N'dbo.ProjectDecisions', N'RevisesDeferralId') IS NULL
+    ALTER TABLE dbo.ProjectDecisions ADD RevisesDeferralId int NULL;
+
+-- Route open task and milestone requests (ProjectDecisionKind 5 and 6) to their project manager.
+EXEC(N'UPDATE dbo.ProjectDecisions SET ManagerReview = 1, Version = NEWID()
+       WHERE Kind IN (5, 6) AND Status = N''Submitted'' AND ManagerReview = 0;');
+
 IF COL_LENGTH(N'dbo.Tasks', N'DeletedAt') IS NULL
     ALTER TABLE dbo.Tasks ADD DeletedAt datetime2 NULL, DeletedById int NULL;
 

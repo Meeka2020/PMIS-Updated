@@ -17,7 +17,8 @@
             <summary class="mini-avatar" draggable="false" title="@name" aria-label="Assignment for @name on @Model.Task.Subject">@initials</summary>
             <div class="task-assignee-menu-panel">
                 <strong>@name</strong>
-                <form asp-controller="Tasks" asp-action="Assign" asp-route-id="@Model.Task.Id" asp-route-fromTask="@Model.FromTask" method="post">
+                <form asp-controller="Tasks" asp-action="Assign" asp-route-id="@Model.Task.Id" asp-route-fromTask="@Model.FromTask" method="post"
+                      data-confirm-delete="Remove @name from this task?">
                     <input type="hidden" name="version" value="@Model.Task.Version" />
                     <button type="submit" name="removeAssigneeId" value="@assigneeId" class="btn btn-outline-danger"
                             aria-label="Remove @name from @Model.Task.Subject">Remove assignee</button>
