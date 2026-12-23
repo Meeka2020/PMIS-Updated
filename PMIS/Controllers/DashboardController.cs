@@ -12,7 +12,7 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
     [SponsorAccess]
     public async Task<IActionResult> Index(int timelinePage = 1)
     {
-        if (User.IsInRole(Role.ProjectSponsor))
+        if (User.IsInRole(Role.ProjectSponsor) && !Role.ProjectRoles.Split(',').Any(User.IsInRole))
         {
             if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var sponsorId)) return Forbid();
             var charters = await access.SponsorCharters(sponsorId, ProjectCharter.Submitted).CountAsync();
@@ -95,51 +95,8 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
             var pendingDeferrals = access.PendingDeferrals(mine).AsNoTracking();
             var pendingCount = await pendingDeferrals.CountAsync();
             ViewData["PendingDeferralCount"] = pendingCount;
-            ViewData["ProjectsAwaitingDeferralCount"] = await pendingDeferrals.Select(item => item.ProjectId).Distinct().CountAsync();
-            var recentDeferrals = await pendingDeferrals.OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.Id)
-                .Take(3).Select(item => new
-                {
-                    item.Id, item.ProjectId, item.Project.ProjectName, item.TargetName, item.ManagerReview,
-                    Requester = db.Users.Where(user => user.Id == item.SubmittedById)
-                        .Select(user => user.FullName ?? user.UserName).FirstOrDefault()
-                }).ToListAsync();
-            alerts.AddRange(recentDeferrals.Select(item => new DashboardDecisionAlert(item.ProjectId, item.ProjectName,
-                $"Deferral requested · {item.TargetName ?? item.ProjectName}",
-                $"Submitted by {item.Requester ?? "an assigned user"} · {(item.ManagerReview ? "Awaiting your decision" : "Awaiting Sponsor decision")}",
-                "Decisions", $"request-{item.Id}", RequestId: item.Id)));
-            alerts.AddRange(await db.ProjectCharters.AsNoTracking()
-                .Where(charter => charter.Status == ProjectCharter.Rejected &&
-                    mine.Any(project => project.ProjectID == charter.ProjectId))
-                .OrderByDescending(charter => charter.DecidedAt)
-                .Select(charter => new DashboardDecisionAlert(charter.ProjectId, charter.Project.ProjectName,
-                    "Charter rejected", charter.DecisionNote, "Charter")).ToListAsync());
-            alerts.AddRange(await db.ProjectDecisions.AsNoTracking()
-                .Where(item => (item.Kind == ProjectDecisionKind.Extension || item.Kind == ProjectDecisionKind.Cancellation) &&
-                    item.Status == ProjectDecision.Cancelled && item.Project.ProjectStatus == Project.CancelledStatus &&
-                    mine.Any(project => project.ProjectID == item.ProjectId))
-                .OrderByDescending(item => item.DecidedAt)
-                .Select(item => new DashboardDecisionAlert(item.ProjectId, item.Project.ProjectName,
-                    "Project cancelled", item.DecisionReason, "Details")).ToListAsync());
-            var reviewToday = DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
-            var deferrals = await db.ProjectDecisions.AsNoTracking().Include(item => item.Project)
-                .Where(item => (item.Kind == ProjectDecisionKind.Deferral || item.Kind == ProjectDecisionKind.TaskDeferral ||
-                        item.Kind == ProjectDecisionKind.MilestoneDeferral) && mine.Any(project => project.ProjectID == item.ProjectId) &&
-                    item.ResolvedAt == null && item.Project.ProjectStatus != Project.CancelledStatus &&
-                    item.Status == ProjectDecision.Approved && (item.ReviewDate <= reviewToday ||
-                         item.Kind == ProjectDecisionKind.Deferral && item.Project.ProjectStatus == Project.DeferredStatus))
-                .OrderBy(item => item.ReviewDate).ThenBy(item => item.Id).ToListAsync();
-            alerts.AddRange(deferrals.Select(item => new DashboardDecisionAlert(item.ProjectId, item.Project.ProjectName,
-                item.ReviewDate <= reviewToday ? "Deferral review due" : "Project deferred",
-                item.TargetName ?? item.DecisionReason, "Decisions", $"request-{item.Id}", RequestId: item.Id)));
-            var resumptions = await db.ProjectDecisions.AsNoTracking()
-                .Where(item => item.Kind == ProjectDecisionKind.Resumption && item.Status == ProjectDecision.Approved &&
-                    item.ResolvedAt == null && item.Project.ProjectStatus == Project.DeferredStatus &&
-                    mine.Any(project => project.ProjectID == item.ProjectId))
-                .OrderBy(item => item.ProposedResumeDate)
-                .Select(item => new { item.ProjectId, item.Project.ProjectName, item.ProposedResumeDate }).ToListAsync();
-            alerts.AddRange(resumptions.Select(item => new DashboardDecisionAlert(item.ProjectId, item.ProjectName,
-                item.ProposedResumeDate <= reviewToday ? "Approved resumption due" : "Project resumption approved",
-                item.ProposedResumeDate?.ToString("dd MMM yyyy"), "Decisions")));
+            ViewData["DeferredTaskCount"] = await visible.SelectMany(project => project.Tasks)
+                .CountAsync(task => task.Status == ProjectTask.DeferredStatus);
         }
         return View(new DashboardViewModel(projects, assignedCount, completedCount, onHoldCount,
             upcomingMilestones, upcomingMilestones.Count(item => item.IsDueSoon(today)), issueCount, openIssues, risks, alerts,

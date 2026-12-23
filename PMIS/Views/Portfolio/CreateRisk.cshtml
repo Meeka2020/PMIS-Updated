@@ -1,48 +1,114 @@
 @model RiskEntryForm
 @using Microsoft.AspNetCore.Mvc.Rendering
 @{
-    ViewData["Title"] = "Record risk";
+    ViewData["Title"] = "Record Risk";
     var project = (Project)ViewData["Project"]!;
+    var tasks = (IReadOnlyList<ReportingTaskDetails>)ViewData["ReportingTaskDetails"]!;
     var categories = Html.GetEnumSelectList<RiskKind>()
         .Where(item => RiskEntryForm.Categories.Contains((RiskKind)int.Parse(item.Value)));
 }
-<a asp-action="Risks" asp-route-projectId="@project.ProjectID" class="back-link">Back to Risks</a>
-<header class="page-heading">
-    <div><h1>Record risk</h1><p>@project.ProjectName</p></div>
-</header>
-<form asp-action="CreateRisk" asp-route-projectId="@project.ProjectID" method="post" class="panel p-3">
-    <p class="field-note">Describe what might happen and how it could affect the work. For a missed deadline or another problem that has already happened,
-        <a asp-action="EditIssue" asp-route-projectId="@project.ProjectID" asp-route-taskId="@Model.TaskId"
-           asp-route-milestoneId="@Model.MilestoneId">report an issue</a>.</p>
-    <partial name="_RiskIssueExamples" />
-    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
-    <label asp-for="Title" class="form-label"></label>
-    <input asp-for="Title" class="form-control mb-3" maxlength="200" required />
-    <label asp-for="Description" class="form-label"></label>
-    <textarea asp-for="Description" class="form-control mb-3" maxlength="4000" rows="4" required></textarea>
-    <partial name="_ReportingWork" />
-    <label asp-for="Kind" class="form-label"></label>
-    <select asp-for="Kind" asp-items="categories" class="form-select mb-3" required>
-        <option value="">Choose a category</option>
-    </select>
-    <div class="field-pair mb-3">
-        <div>
-            <label asp-for="Likelihood" class="form-label"></label>
-            <input asp-for="Likelihood" class="form-control" type="number" min="1" max="5" required />
+<div class="project-page scroll-editor-page">
+    <nav class="project-breadcrumb" aria-label="Breadcrumb">
+        <a asp-action="Risks" asp-route-projectId="@project.ProjectID"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Risks</a>
+    </nav>
+    <header class="project-create-heading">
+        <span class="project-create-icon" aria-hidden="true"><i class="bi bi-shield-exclamation"></i></span>
+        <div><h1>Record Risk</h1><p>@project.ProjectName</p></div>
+    </header>
+    <form asp-action="CreateRisk" asp-route-projectId="@project.ProjectID" method="post" class="panel risk-entry-form">
+        <div class="risk-entry-body p-3" role="region" aria-label="Risk form fields" tabindex="0">
+            <section class="risk-context risk-context-project p-3 mb-3" aria-labelledby="risk-project-title">
+                <h2 class="h6" id="risk-project-title">Project details</h2>
+                <dl class="update-grid p-0">
+                    <div><dt>Project code</dt><dd>@project.ProjectCode</dd></div>
+                    <div><dt>Status</dt><dd>@project.ProjectStatusLabel</dd></div>
+                    <div><dt>Schedule</dt><dd>@project.StartDate.ToString("dd MMM yyyy") to @project.EndDate.ToString("dd MMM yyyy")</dd></div>
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(project.Description))
+                {
+                    <p class="mb-0 mt-2 text-break">@project.Description</p>
+                }
+            </section>
+            <p class="field-note">Describe what might happen and how it could affect the work. For a missed deadline or another problem that has already happened,
+                <a asp-action="EditIssue" asp-route-projectId="@project.ProjectID" asp-route-taskId="@Model.TaskId"
+                   asp-route-milestoneId="@Model.MilestoneId">report an issue</a>.</p>
+            <partial name="_RiskIssueExamples" />
+            <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+            <fieldset class="record-edit-card mb-3">
+                <legend>Related work</legend>
+                <div class="p-3">
+                    <partial name="_ReportingWork" />
+                    <div aria-live="polite">
+                        @foreach (var task in tasks)
+                        {
+                            <section class="risk-context p-3" data-risk-task="@task.Id" hidden="@(task.Id != Model.TaskId)">
+                                <h2 class="h6">Task details</h2>
+                                <dl class="update-grid p-0">
+                                    <div><dt>Task</dt><dd>@task.Subject <small class="d-block">TASK-@task.Id.ToString("D3")</small></dd></div>
+                                    <div><dt>Status</dt><dd>@task.Status</dd></div>
+                                    <div><dt>Schedule</dt><dd>@task.StartDate.ToString("dd MMM yyyy") to @task.EndDate.ToString("dd MMM yyyy")</dd></div>
+                                </dl>
+                            </section>
+                        }
+                    </div>
+                </div>
+            </fieldset>
+            <fieldset class="record-edit-card mb-3">
+                <legend>Risk details</legend>
+                <div class="p-3">
+                    <label asp-for="Title" class="form-label"></label>
+                    <input asp-for="Title" class="form-control mb-3" maxlength="200" required />
+                    <label asp-for="Description" class="form-label"></label>
+                    <textarea asp-for="Description" class="form-control mb-3" maxlength="4000" rows="4" required></textarea>
+                    <label asp-for="Kind" class="form-label"></label>
+                    <select asp-for="Kind" asp-items="categories" class="form-select" required>
+                        <option value="">Choose a category</option>
+                    </select>
+                </div>
+            </fieldset>
+            <fieldset class="record-edit-card">
+                <legend>Assessment and response</legend>
+                <div class="p-3">
+                    <div class="field-pair mb-3">
+                        <div>
+                            <label asp-for="Likelihood" class="form-label"></label>
+                            <input asp-for="Likelihood" class="form-control" type="number" min="1" max="5" required />
+                        </div>
+                        <div>
+                            <label asp-for="ImpactScore" class="form-label"></label>
+                            <input asp-for="ImpactScore" class="form-control" type="number" min="1" max="5" required />
+                        </div>
+                    </div>
+                    <p class="field-note">Rate likelihood and impact from 1 (lowest) to 5 (highest).</p>
+                    <label asp-for="DueDate" class="form-label"></label>
+                    <input asp-for="DueDate" class="form-control mb-3" type="date" required />
+                    <label asp-for="OwnerId" class="form-label"></label>
+                    <select asp-for="OwnerId" asp-items='(IEnumerable<SelectListItem>)ViewData["Owners"]!' class="form-select mb-3">
+                        <option value="">Unassigned</option>
+                    </select>
+                    <label asp-for="ActionPlan" class="form-label"></label>
+                    <textarea asp-for="ActionPlan" class="form-control" maxlength="4000" rows="3"></textarea>
+                </div>
+            </fieldset>
         </div>
-        <div>
-            <label asp-for="ImpactScore" class="form-label"></label>
-            <input asp-for="ImpactScore" class="form-control" type="number" min="1" max="5" required />
-        </div>
-    </div>
-    <p class="field-note">Rate likelihood and impact from 1 (lowest) to 5 (highest).</p>
-    <label asp-for="DueDate" class="form-label"></label>
-    <input asp-for="DueDate" class="form-control mb-3" type="date" required />
-    <label asp-for="OwnerId" class="form-label"></label>
-    <select asp-for="OwnerId" asp-items='(IEnumerable<SelectListItem>)ViewData["Owners"]!' class="form-select mb-3">
-        <option value="">Unassigned</option>
-    </select>
-    <label asp-for="ActionPlan" class="form-label"></label>
-    <textarea asp-for="ActionPlan" class="form-control mb-3" maxlength="4000" rows="3"></textarea>
-    <button class="btn btn-primary" type="submit">Save risk</button>
-</form>
+        <footer class="risk-entry-actions d-flex justify-content-end gap-2 p-3">
+            <a asp-action="Risks" asp-route-projectId="@project.ProjectID" class="btn btn-outline-secondary">Cancel</a>
+            <button class="btn btn-primary" type="submit">Save Risk</button>
+        </footer>
+    </form>
+</div>
+
+@section Scripts {
+    <script>
+        const riskForm = document.querySelector('.risk-entry-form');
+        const riskTask = riskForm.querySelector('#TaskId');
+        const riskTaskDetails = riskForm.querySelectorAll('[data-risk-task]');
+        function showRiskTaskDetails() {
+            for (const details of riskTaskDetails) {
+                details.hidden = details.dataset.riskTask !== riskTask.value;
+            }
+        }
+        riskTask.addEventListener('change', showRiskTaskDetails);
+        showRiskTaskDetails();
+    </script>
+}

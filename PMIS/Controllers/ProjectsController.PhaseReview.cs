@@ -15,7 +15,7 @@ public partial class ProjectsController
         .Where(review => review.Status == PhaseReview.Submitted)
         .OrderBy(review => review.SubmittedAt).ToListAsync());
 
-    [HttpGet]
+    [HttpGet, Authorize(Roles = Role.ProjectAndReviewRoles)]
     public Task<IActionResult> ReviewPhase(int id, LifecyclePhase phase) => PhaseReviewPage(id, phase);
 
     private async Task<IActionResult> PhaseReviewPage(int id, LifecyclePhase phase, PhaseEvidenceForm? form = null)

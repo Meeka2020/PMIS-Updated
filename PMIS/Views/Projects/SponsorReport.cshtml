@@ -1,0 +1,77 @@
+@model SponsorDecisionReport
+@{ ViewData["Title"] = "Sponsor Decision Report"; }
+<header class="page-heading">
+    <div><h1>@ViewData["Title"]</h1><p>@Model.SponsorName · Decisions are dated in Jamaica time.</p></div>
+    <a asp-action="DecisionQueue">Back to Changes and Closeout</a>
+</header>
+
+<form asp-action="SponsorReport" method="get" class="panel directory-filters mb-3" aria-label="Reporting period">
+    <div>
+        <label for="report-from" class="form-label">From date</label>
+        <input type="date" id="report-from" name="from" class="form-control" value="@Model.From.ToString("yyyy-MM-dd")" required />
+    </div>
+    <div>
+        <label for="report-to" class="form-label">To date</label>
+        <input type="date" id="report-to" name="to" class="form-control" value="@Model.To.ToString("yyyy-MM-dd")" required />
+    </div>
+    <div class="filter-actions d-flex flex-wrap align-items-end gap-2">
+        <button class="btn btn-outline-primary" type="submit">View report</button>
+        <button class="btn btn-primary" type="submit" name="export" value="true">Download Excel</button>
+    </div>
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+</form>
+
+@if (ViewData.ModelState.IsValid)
+{
+    <section class="panel mb-3" aria-labelledby="sponsor-summary">
+        <header class="panel-heading"><h2 id="sponsor-summary">Decision totals</h2><span>@Model.From.ToString("dd MMM yyyy") to @Model.To.ToString("dd MMM yyyy")</span></header>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th scope="col">Request type</th><th scope="col" class="text-end">Approved</th>
+                    <th scope="col" class="text-end">Rejected or returned</th><th scope="col" class="text-end">Cancellation confirmed</th>
+                    <th scope="col" class="text-end">Total</th></tr></thead>
+                <tbody>
+                    @foreach (var total in Model.Totals)
+                    {
+                        <tr><th scope="row">@total.Category</th><td class="text-end">@total.Approved</td><td class="text-end">@total.Rejected</td>
+                            <td class="text-end">@total.Cancelled</td><td class="text-end">@total.Total</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-footer">
+            <p class="mb-1">Distinct projects with charter decisions in this period:
+                <strong>@Model.CharterProjects(ProjectCharter.Approved) approved</strong> ·
+                <strong>@Model.CharterProjects(ProjectCharter.Rejected) rejected</strong></p>
+            <p class="mb-0"><strong>@Model.ResumptionRequests</strong> resumption requests submitted in this period.</p>
+        </div>
+    </section>
+    <section class="panel" aria-labelledby="sponsor-report-details">
+        <header class="panel-heading"><h2 id="sponsor-report-details">Decision details</h2><span>@Model.Entries.Count decisions</span></header>
+        @if (Model.Entries.Count == 0)
+        {
+            <p class="panel-empty">No decisions were recorded for this period.</p>
+        }
+        else
+        {
+            <div class="table-responsive table-scroll panel-table" role="region" aria-label="Decision details" tabindex="0">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th scope="col">Date</th><th scope="col">Project</th><th scope="col">Request type</th>
+                        <th scope="col">Outcome</th><th scope="col">Decision reason</th></tr></thead>
+                    <tbody>
+                        @foreach (var entry in Model.Entries)
+                        {
+                            <tr>
+                                <td class="text-nowrap">@JamaicaTime.FromUtc(entry.DecidedAt).ToString("dd MMM yyyy h:mm tt")</td>
+                                <td>@entry.ProjectName <small class="d-block">@entry.ProjectCode</small></td>
+                                <td>@entry.Category</td>
+                                <td><span class="status-badge">@entry.OutcomeLabel</span></td>
+                                <td class="text-break">@(entry.Reason ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}

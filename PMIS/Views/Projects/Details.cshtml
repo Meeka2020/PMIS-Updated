@@ -3,19 +3,23 @@
     ViewData["Title"] = Model.ProjectName;
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
     var cancelled = Model.ProjectStatus == Project.CancelledStatus;
-    var canEditProject = !cancelled && Role.DepartmentManagers.Split(',').Any(User.IsInRole);
-    var canDelete = canEditProject && Model.ProjectStatus != Project.DeferredStatus;
+    var canEditProject = !cancelled && ViewData["CanEditProjectDetails"] is true;
+    var canDelete = !cancelled && ViewData["CanManageProjectBoard"] is true && Model.ProjectStatus != Project.DeferredStatus;
     var canDeleteTasks = canDelete && Model.ProjectStatus != "Completed";
     var staff = User.IsInRole(Role.Staff);
     var accountId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var assignedManager = Model.ManagerID.ToString() == accountId;
+    var assignedSponsor = ViewData["IsAssignedSponsor"] is true;
     var currentView = ViewData["View"] as string ?? "board";
     var search = ViewData["Search"] as string ?? "";
     var assignee = ViewData["Assignee"] as int?;
     var boardMilestone = ViewData["BoardMilestone"] as int?;
+    var selectedMilestone = Model.Milestones.FirstOrDefault(item => item.Id == boardMilestone);
+    var hasMilestones = Model.Milestones.Count > 0;
     var milestoneNames = Model.Milestones.ToDictionary(m => m.Id, m => m.Title);
     var selected = ViewData["Task"] as ProjectTask;
     var listContext = new Dictionary<string, string>();
-    foreach (var key in new[] { "listStatus", "listDivision", "listSearch", "listPage" })
+    foreach (var key in new[] { "listStatus", "listDivision", "listSearch", "listPage", "listAssignedOnly" })
     {
         var value = Context.Request.Query[key].ToString();
         if (!string.IsNullOrWhiteSpace(value)) listContext[key] = value;
@@ -27,6 +31,7 @@
     if (listContext.TryGetValue("listSearch", out var listSearch)) returnToList["search"] = listSearch;
     if (listContext.TryGetValue("listPage", out var listPage) && int.TryParse(listPage, out var pageNumber) && pageNumber > 1)
         returnToList["page"] = listPage;
+    if (listContext.GetValueOrDefault("listAssignedOnly") == "true") returnToList["assignedOnly"] = "true";
     var filteredTasks = Model.Tasks.Where(task =>
         (boardMilestone is null || (boardMilestone == 0 ? task.MilestoneId is null : task.MilestoneId == boardMilestone)) &&
         (assignee is null || task.AssignedUserIds.Contains(assignee.Value)) &&
@@ -42,7 +47,8 @@
     if (filteredTasks.Any(task => PhaseFor(task) is null))
         boardPhases.Add((null, "No phase"));
     bool CanMoveToNoPhase(ProjectTask task) => !Model.Milestones.Any(item => item.Id == task.MilestoneId && item.Phase.HasValue);
-    var availablePhases = phases.Where(item => !orderedPhases.Contains(int.Parse(item.Value))).ToArray();
+    var availablePhases = phases.Where(item => ProjectLifecycle.IsDeliveryPhase((LifecyclePhase)int.Parse(item.Value)) &&
+        !orderedPhases.Contains(int.Parse(item.Value))).ToArray();
     async Task RenderBoardCards(IEnumerable<ProjectTask> items)
     {
                     foreach (var task in items)
@@ -125,9 +131,13 @@
                 <a asp-controller="Resources" asp-action="NewRequest" asp-route-projectId="@Model.ProjectID" class="btn btn-outline-primary">Request resource</a>
             }
             <a asp-action="Edit" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary">Edit project</a>
-            @if (canDelete && Model.ProjectStatus != "Completed")
+            @if (Model.ProjectStatus is not ("Completed" or Project.DeferredStatus))
             {
-                <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New task</a>
+                <a asp-action="EditMilestone" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary"><i class="bi bi-flag" aria-hidden="true"></i> Add milestone</a>
+                @if (hasMilestones)
+                {
+                    <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" asp-route-milestoneId="@selectedMilestone?.Id" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>New task</a>
+                }
             }
         }
     </div>
@@ -153,27 +163,31 @@ else if (ViewData["ProjectDeferral"] is ProjectDecision { Status: ProjectDecisio
     <div class="alert alert-info">Project deferral requested</div>
 }
 <nav class="section-tabs panel project-tabs" aria-label="Project views">
+    @if (assignedManager)
+    {
+        <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID" asp-route-view="milestones" aria-current="@(currentView == "milestones" ? "page" : null)"><i class="bi bi-flag" aria-hidden="true"></i>Schedule and Milestones</a>
+    }
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="board" aria-current="@(currentView == "board" ? "page" : null)"><i class="bi bi-kanban" aria-hidden="true"></i>Board <span>@Model.Tasks.Count</span></a>
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="updates" aria-current="@(currentView == "updates" ? "page" : null)"><i class="bi bi-activity" aria-hidden="true"></i>Weekly updates <span>@Model.Updates.Count</span></a>
     <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="lifecycle" aria-current="@(currentView == "lifecycle" ? "page" : null)"><i class="bi bi-diagram-3" aria-hidden="true"></i>Lifecycle</a>
     @if (ViewData["CharterStatus"] is string charterStatus)
     {
-        <a asp-action="Charter" asp-route-id="@Model.ProjectID"><i class="bi bi-file-text" aria-hidden="true"></i>Charter <span>@charterStatus</span></a>
+        <a asp-action="@(assignedSponsor && charterStatus == ProjectCharter.Submitted ? "ReviewCharter" : "Charter")"
+           asp-route-id="@Model.ProjectID"><i class="bi bi-file-text" aria-hidden="true"></i>Charter <span>@charterStatus</span></a>
     }
-    @if (Model.ManagerID.ToString() == accountId && (User.IsInRole(Role.Manager) || canEditProject) &&
+    @if (assignedSponsor || assignedManager &&
         (ViewData["CharterStatus"] as string == ProjectCharter.Approved || cancelled ||
             (Model.ProjectStatus is "Active" or "Upcoming" or "Delayed" && Model.EndDate.Date < JamaicaTime.FromUtc(DateTime.UtcNow).Date)))
     {
         <a asp-action="Decisions" asp-route-id="@Model.ProjectID">Changes and Closeout</a>
     }
-    <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID" asp-route-view="milestones" aria-current="@(currentView == "milestones" ? "page" : null)"><i class="bi bi-flag" aria-hidden="true"></i>Schedule and milestones</a>
+    @if (!assignedManager)
+    {
+        <a asp-action="Details" asp-all-route-data="listContext" asp-route-id="@Model.ProjectID" asp-route-view="milestones" aria-current="@(currentView == "milestones" ? "page" : null)"><i class="bi bi-flag" aria-hidden="true"></i>Schedule and Milestones</a>
+    }
     @if (canDelete)
     {
         <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@Model.ProjectID"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>Risks</a>
-        @if (Model.ManagerID.ToString() == accountId || User.IsInRole(Role.Administrator) || User.IsInRole(Role.CommandingOfficer))
-        {
-            <a asp-controller="Portfolio" asp-action="AssessmentInputs" asp-route-id="@Model.ProjectID">Risk assessment inputs</a>
-        }
         <a asp-controller="Portfolio" asp-action="Issues" asp-route-projectId="@Model.ProjectID"><i class="bi bi-journal-text" aria-hidden="true"></i>Issues</a>
     }
     @if (Role.InventoryManagers.Split(',').Any(User.IsInRole))
@@ -198,14 +212,15 @@ else if (ViewData["ProjectDeferral"] is ProjectDecision { Status: ProjectDecisio
         <h2 class="h5">Project information</h2>
         <dl class="overview-grid">
             <div><dt>Manager</dt><dd>@(names.GetValueOrDefault(Model.ManagerID) ?? "Unassigned")</dd></div>
+            <div><dt>Team lead</dt><dd>@(Model.TeamLeadId is int leadId ? names.GetValueOrDefault(leadId) ?? "Unassigned" : "Unassigned")</dd></div>
             <div><dt>Unit</dt><dd>@Model.Unit</dd></div>
             <div><dt>Category</dt><dd>@Model.Category</dd></div>
             <div><dt>Team</dt><dd>@Model.Team</dd></div>
             <div><dt>Budget</dt><dd>@Model.Budget.ToString("N2")</dd></div>
-            <div><dt>Progress</dt><dd>@(Model.ProjectStatus == ProjectCharter.Draft ? "Awaiting charter approval" : $"{Model.TaskProgress:0.##}%")</dd></div>
+            <div><dt>Progress</dt><dd>@(Model.TaskProgressUnavailableLabel ?? $"{Model.TaskProgress:0.##}%")</dd></div>
             <div><dt>Sponsor</dt><dd>@(Model.Sponsor ?? "No sponsor recorded")</dd></div>
         </dl>
-        @if (Model.ManagerID.ToString() == accountId && Role.DepartmentManagers.Split(',').Any(User.IsInRole) &&
+        @if (assignedManager &&
             (ViewData["ProjectDeferral"] is ProjectDecision || Model.ProjectStatus is "Active" or "Upcoming" or "Delayed"))
         {
             <a asp-action="Defer" asp-route-id="@Model.ProjectID" class="btn btn-outline-primary">Project deferral</a>
@@ -236,6 +251,26 @@ else if (currentView == "updates")
                     }
                 </header>
                 <dl class="update-grid">
+                    @if (update.TaskId is int linkedTaskId)
+                    {
+                        var linkedTask = Model.Tasks.FirstOrDefault(task => task.Id == linkedTaskId);
+                        <div><dt>Linked task</dt><dd>
+                            @if (linkedTask is not null)
+                            {
+                                <a asp-controller="Tasks" asp-action="Details" asp-route-id="@linkedTaskId">@linkedTask.Subject</a>
+                            }
+                            else
+                            {
+                                <span>Task #@linkedTaskId (unavailable)</span>
+                            }
+                        </dd></div>
+                    }
+                    @if (update.MilestoneId is int linkedMilestoneId && milestoneNames.TryGetValue(linkedMilestoneId, out var milestoneTitle))
+                    {
+                        <div><dt>Linked milestone</dt><dd><a asp-action="Details" asp-route-id="@Model.ProjectID"
+                            asp-route-view="milestones" asp-route-milestoneId="@linkedMilestoneId"
+                            asp-fragment="@($"milestone-{linkedMilestoneId}")">@milestoneTitle</a></dd></div>
+                    }
                     <div><dt>Highlights</dt><dd>@update.Highlights</dd></div><div><dt>Risks</dt><dd>@(update.Risks ?? "None recorded")</dd></div>
                     <div><dt>Next steps</dt><dd>@(update.NextSteps ?? "None recorded")</dd></div><div><dt>Issues</dt><dd>@(update.Issues ?? "None recorded")</dd></div>
                 </dl>
@@ -252,6 +287,12 @@ else if (currentView == "updates")
 }
 else
 {
+    @if (canDeleteTasks && !hasMilestones)
+    {
+        <div class="alert alert-info">
+            <strong>Add a milestone first.</strong> Every new task must be linked to a milestone.
+        </div>
+    }
     <form method="get" asp-action="Details" asp-route-id="@Model.ProjectID" class="directory-filters board-filters panel" aria-label="Filter board">
         <input type="hidden" name="view" value="board" />
         @foreach (var filter in listContext)
@@ -272,7 +313,7 @@ else
             { <option value="@person.Key" selected="@(assignee == person.Key)">@person.Value</option> }
         </select></div>
         <div class="filter-actions"><button type="submit" class="btn btn-outline-primary">Apply filters</button>
-            @if (search.Length > 0 || assignee is not null || boardMilestone is not null) { <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" class="btn btn-outline-secondary">Clear filters</a> }
+            @if (search.Length > 0 || assignee is not null || boardMilestone is not null) { <a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@Model.ProjectID" asp-route-view="board" class="btn btn-outline-secondary">Clear filters</a> }
         </div>
     </form>
     @if (canDelete)
@@ -337,9 +378,10 @@ else
                                 </form>
                         }
                     </div>
-                    @if (canDelete && Model.ProjectStatus != "Completed")
+                    @if (canDeleteTasks && Model.Milestones.Any(item => item.MatchesTaskPhase(bucket.Phase)))
                     {
                         <a asp-controller="Tasks" asp-action="Create" asp-route-projectId="@Model.ProjectID" asp-route-boardPhase="@bucket.Phase"
+                           asp-route-milestoneId="@(selectedMilestone?.MatchesTaskPhase(bucket.Phase) == true ? selectedMilestone.Id : null)"
                            class="btn btn-outline-primary board-add-task"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add task<span class="visually-hidden"> in @bucket.Name</span></a>
                     }
                     @if (tasks.Length == 0) { <p>No tasks</p> }
@@ -362,7 +404,7 @@ else
             @if (canDelete)
             {
                 <details class="board-add-bucket">
-                    <summary class="btn btn-outline-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add bucket</summary>
+                    <summary class="btn btn-outline-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add phase</summary>
                     <form asp-action="AddBoardBucket" asp-route-id="@Model.ProjectID" method="post">
                         <label for="board-phase-name" class="form-label">Phase name</label>
                         <input id="board-phase-name" name="phaseName" class="form-control" type="text"

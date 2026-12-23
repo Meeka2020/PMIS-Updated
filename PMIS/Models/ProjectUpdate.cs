@@ -11,6 +11,12 @@ public class ProjectUpdate : IValidatableObject
     public int ProjectId { get; set; }
     public int? SubmittedById { get; set; }
 
+    [Display(Name = "Linked task")]
+    public int? TaskId { get; set; }
+
+    [Display(Name = "Linked milestone")]
+    public int? MilestoneId { get; set; }
+
     [DataType(DataType.Date), Display(Name = "Date updated")]
     [Microsoft.AspNetCore.Mvc.ModelBinder(BinderType = typeof(ProjectDateBinder))]
     public DateTime UpdatedOn { get; set; }

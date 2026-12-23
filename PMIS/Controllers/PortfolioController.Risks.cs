@@ -13,7 +13,7 @@ public partial class PortfolioController
         db.ProjectRisks.Where(risk => access.For(User).Any(project => project.ProjectID == risk.ProjectId));
 
     public async Task<IActionResult> Risks(int? projectId, string? formation, RiskPriority? priority,
-        RiskStatus? status, string? owner, string? search, string? view, int? likelihood, int? impact,
+        RiskStatus? status, string? owner, string? search, string? view,
         bool allWeeklyRisks = false, int page = 1)
     {
         var projects = access.For(User);
@@ -23,17 +23,14 @@ public partial class PortfolioController
         var query = VisibleRisks().AsNoTracking();
         if (legacy) query = query.Where(risk => risk.SignalKey != null || risk.SourceModule == null);
         search = search?.Trim();
-        var matrix = view == "matrix" && projectId.HasValue;
         var history = view == "history";
-        var weekly = view == "weekly" || (allWeeklyRisks && !matrix && !history);
+        var weekly = view == "weekly" || (allWeeklyRisks && !history);
         if (!legacy && !history)
             query = query.Where(risk => risk.SignalKey == null && risk.SourceModule == "Manual");
         var reportingProjects = access.ReportingProjects(User);
-        ViewData["CanRecordRisk"] = await reportingProjects.AnyAsync(project => !projectId.HasValue || project.ProjectID == projectId);
         ViewData["CanRecordRiskReview"] = projectId.HasValue && IssueReporterId is int reviewerId &&
             User.IsInRole(Role.Manager) && await reportingProjects.AnyAsync(project =>
                 project.ProjectID == projectId && project.ManagerID == reviewerId);
-        var cell = projectId.HasValue && !legacy && !matrix && !history && !weekly && likelihood is >= 1 and <= 5 && impact is >= 1 and <= 5;
         if (projectId.HasValue) query = query.Where(i => i.ProjectId == projectId);
         if (!string.IsNullOrWhiteSpace(formation)) query = query.Where(i => i.Project.Division == formation);
         var scope = projects.Where(project => (!projectId.HasValue || project.ProjectID == projectId) &&
@@ -69,11 +66,8 @@ public partial class PortfolioController
         ViewData["Priority"] = priority?.ToString();
         ViewData["Status"] = status?.ToString();
         ViewData["Search"] = search;
-        ViewData["Matrix"] = matrix;
         ViewData["RiskHistory"] = history;
         ViewData["WeeklyRiskHistory"] = weekly;
-        ViewData["CellLikelihood"] = cell ? likelihood : null;
-        ViewData["CellImpact"] = cell ? impact : null;
         ViewData["Filters"] = new Dictionary<string, string?> {
             ["projectId"] = projectId?.ToString(), ["formation"] = formation, ["priority"] = priority?.ToString(),
             ["status"] = status?.ToString(), ["owner"] = owner, ["search"] = search
@@ -86,17 +80,13 @@ public partial class PortfolioController
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(i => i.Title.Contains(search) || i.Description.Contains(search) ||
                 i.Project.ProjectName.Contains(search));
-        if (matrix || cell)
-            query = query.Where(i => i.Status == RiskStatus.Open || i.Status == RiskStatus.Monitoring);
-        if (cell)
-            query = query.Where(i => i.Likelihood == likelihood && i.ImpactScore == impact);
-        var registerTotal = !history && !weekly && !matrix ? await query.CountAsync() : 0;
+        var registerTotal = !history && !weekly ? await query.CountAsync() : 0;
         var registerPage = Math.Clamp(page, 1, Math.Max(1,
             (int)Math.Ceiling((double)registerTotal / RiskRegister.RegisterPageSize)));
         var ordered = query.Include(risk => risk.Project).OrderBy(risk => risk.Status >= RiskStatus.Materialized)
             .ThenByDescending(risk => risk.Likelihood * risk.ImpactScore).ThenBy(risk => risk.DueDate).ThenBy(risk => risk.Id);
-        var rows = history || weekly ? [] : await (matrix ? ordered : ordered
-            .Skip((registerPage - 1) * RiskRegister.RegisterPageSize).Take(RiskRegister.RegisterPageSize)).ToListAsync();
+        var rows = history || weekly ? [] : await ordered
+            .Skip((registerPage - 1) * RiskRegister.RegisterPageSize).Take(RiskRegister.RegisterPageSize).ToListAsync();
         var noteProjects = projects.Where(p => (!projectId.HasValue || p.ProjectID == projectId) &&
             (string.IsNullOrWhiteSpace(formation) || p.Division == formation));
         var weeklyNotes =

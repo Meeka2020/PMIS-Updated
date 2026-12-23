@@ -26,3 +26,15 @@ public class ProjectCharter
     public const string Approved = "Approved";
     public const string Rejected = "Rejected";
 }
+
+public class CharterDecision
+{
+    public int Id { get; set; }
+    public int ProjectId { get; set; }
+    public Project Project { get; set; } = null!;
+    public int SponsorId { get; set; }
+    public DateTime? SubmittedAt { get; set; }
+    public DateTime DecidedAt { get; set; }
+    [MaxLength(24)] public string Status { get; set; } = "";
+    [MaxLength(1000)] public string? DecisionNote { get; set; }
+}

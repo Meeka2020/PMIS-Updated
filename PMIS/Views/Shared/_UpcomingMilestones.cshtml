@@ -1,17 +1,17 @@
-@model IReadOnlyList<PortfolioMilestone>
+@model (IReadOnlyList<PortfolioMilestone> Milestones, ListPagination Pagination)
 <section class="panel team-schedule" aria-labelledby="upcoming-milestones">
     <header class="panel-heading">
         <h2 id="upcoming-milestones"><i class="bi bi-flag" aria-hidden="true"></i>Upcoming milestones</h2>
         <a asp-controller="Portfolio" asp-action="Milestones" asp-route-targetDate="upcoming">View all milestones</a>
     </header>
-    @if (Model.Count == 0)
+    @if (Model.Milestones.Count == 0)
     {
         <p class="panel-empty">No upcoming milestones in these projects.</p>
     }
     else
     {
         <ul class="team-work-list">
-            @foreach (var milestone in Model.Take(5))
+            @foreach (var milestone in Model.Milestones.Skip(Model.Pagination.Offset).Take(Model.Pagination.PageSize))
             {
                 <li>
                     <div>
@@ -26,5 +26,6 @@
                 </li>
             }
         </ul>
+        <partial name="_ListPagination" model="Model.Pagination" />
     }
 </section>

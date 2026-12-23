@@ -9,34 +9,37 @@ namespace PMIS.Controllers;
 
 public partial class ProjectsController
 {
-    [HttpGet, SponsorAccess, Authorize(Roles = Role.ProjectSponsor)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> DecisionQueue()
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
+        if (!await access.CanAccessSponsorWorkspace(User)) return Forbid();
         return View(await access.SponsorDecisions(account).AsNoTracking().Include(request => request.Project)
             .Where(request => request.Status == ProjectDecision.Submitted)
             .OrderBy(request => request.SubmittedAt).ThenBy(request => request.Id).ToListAsync());
     }
 
-    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> DeferralRequests()
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
-        var requests = await access.PendingDeferrals(ManagedDecisionProjects(account)).AsNoTracking()
+        var managed = ManagedDecisionProjects(account);
+        if (!Role.DepartmentManagers.Split(',').Any(User.IsInRole) && !await managed.AnyAsync()) return Forbid();
+        var requests = await access.PendingDeferrals(managed).AsNoTracking()
             .Include(item => item.Project).OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.Id).ToListAsync();
         ViewData["ManagerDeferralQueue"] = true;
         ViewData["DecisionParticipants"] = await DecisionParticipants(requests);
         return View(nameof(DecisionQueue), requests);
     }
 
-    [HttpGet, SponsorAccess, Authorize(Roles = Role.DepartmentManagers + "," + Role.ProjectSponsor)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Decisions(int id, int? requestId)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
-        var sponsor = User.IsInRole(Role.ProjectSponsor);
         var sponsorRequests = access.SponsorDecisions(account);
-        var scope = sponsor ? db.Projects.Where(project => sponsorRequests.Any(request => request.ProjectId == project.ProjectID))
-            : ManagedDecisionProjects(account);
+        var managed = ManagedDecisionProjects(account);
+        var sponsor = !await managed.AnyAsync(project => project.ProjectID == id);
+        var scope = sponsor ? access.SponsoredProjects(account) : managed;
         var projects = scope.AsNoTracking().Include(item => item.Tasks).AsQueryable();
         if (!sponsor)
             projects = projects.Include(item => item.Updates);
@@ -49,7 +52,7 @@ public partial class ProjectsController
         ViewData["DeferralProjectName"] = project.ProjectName;
         ViewData["DecisionParticipants"] = await DecisionParticipants(requests);
         if (sponsor)
-            return requests.Count == 0 ? NotFound() : View(new ProjectDecisionPage(project, requests, false, true, 0, 0));
+            return View(new ProjectDecisionPage(project, requests, false, true, 0, 0));
         var issues = await db.ProjectIssues.CountAsync(issue => issue.ProjectId == id &&
             (issue.Status == IssueStatus.Open || issue.Status == IssueStatus.InProgress));
         var risks = await db.ProjectRisks.CountAsync(risk => risk.ProjectId == id && risk.SignalKey == null &&
@@ -71,7 +74,7 @@ public partial class ProjectsController
                 item.Status != ProjectDecision.Submitted), history));
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> SubmitDecision(int id, ProjectDecisionKind? kind, string? evidence,
         DateOnly? proposedEndDate, int? extensionSponsorId)
     {
@@ -116,7 +119,7 @@ public partial class ProjectsController
         return await SaveDecision(id, "Submitted for sponsor review.");
     }
 
-    [HttpPost, SponsorAccess, Authorize(Roles = Role.ProjectSponsor)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> RecordProjectDecision(int id, Guid version, string? decision, string? reason)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
@@ -269,9 +272,7 @@ public partial class ProjectsController
     }
 
     private IQueryable<Project> ManagedDecisionProjects(int account) =>
-        Role.DepartmentManagers.Split(',').Any(User.IsInRole)
-            ? access.For(User).Where(project => project.ManagerID == account)
-            : db.Projects.Where(project => false);
+        db.Projects.Where(project => project.ManagerID == account);
 
     private static bool CanSubmitDecision(Project project) => project.ProjectStatus is "Upcoming" or "Active" or "Delayed";
 

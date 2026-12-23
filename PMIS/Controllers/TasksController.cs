@@ -9,15 +9,16 @@ using PMIS.Repositories;
 
 namespace PMIS.Controllers;
 
-[Authorize(Roles = Role.ProjectRoles)]
+[Authorize]
 public partial class TasksController(PMISDbContext db, ProjectAccess access, UserManager<User> users) : Controller
 {
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Index(string? search, int? projectId, string? status, int? assigneeId,
         DateOnly? due, int page = 1)
     {
         const int pageSize = 10;
         status = ProjectTask.NormalizeStatus(status);
-        var projects = access.For(User).AsNoTracking();
+        var projects = access.Browse(User).AsNoTracking();
         var tasks = VisibleTasks().AsNoTracking();
         var accounts = await db.Users.AsNoTracking().Where(user => tasks.Any(task => task.AssigneeId == user.Id ||
                 task.AdditionalAssignees.Any(item => item.UserId == user.Id)))
@@ -50,10 +51,10 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return View(new TaskDirectory(rows, projectList, assignees, search, projectId, status, assigneeId, due, page, pageSize, total));
     }
 
-    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> New(int? projectId, bool fromMilestones = false)
     {
-        var projects = access.For(User).AsNoTracking().Where(project =>
+        var projects = access.EditableProjects(User).AsNoTracking().Where(project =>
             project.ProjectStatus != "Completed" && project.ProjectStatus != Project.CancelledStatus && project.ProjectStatus != Project.DeferredStatus);
         if (projectId.HasValue)
             return await projects.AnyAsync(project => project.ProjectID == projectId)
@@ -62,69 +63,70 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return View(await projects.OrderBy(project => project.ProjectName).ToListAsync());
     }
 
-    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
-    public async Task<IActionResult> Create(int projectId, bool fromMilestones = false, int? boardPhase = null)
+    [HttpGet, SponsorAccess]
+    public async Task<IActionResult> Create(int projectId, bool fromMilestones = false, int? boardPhase = null, int? milestoneId = null)
     {
-        var project = await access.For(User).Include(project => project.Milestones)
+        if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
+        var project = await access.EditableProjects(User).Include(project => project.Milestones)
             .SingleOrDefaultAsync(project => project.ProjectID == projectId);
         if (project == null)
             return NotFound();
+        if (fromMilestones)
+            return RedirectToAction("EditMilestone", "Projects", new { id = projectId });
         if (project.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before adding tasks.");
 
         if (!ModelState.IsValid || boardPhase.HasValue && !project.HasBoardPhase(boardPhase.Value))
             return BadRequest("Choose a phase bucket in this project.");
+        var milestones = project.Milestones.Where(milestone => milestone.MatchesTaskPhase(boardPhase)).ToArray();
+        if (milestones.Length == 0) return GoToMilestones(projectId, boardPhase);
+        if (milestoneId.HasValue && !milestones.Any(milestone => milestone.Id == milestoneId))
+            return NotFound();
         var task = new ProjectTask
         {
             ProjectId = projectId, StartDate = project.StartDate, EndDate = project.EndDate,
-            BoardPhase = fromMilestones ? null : boardPhase
+            BoardPhase = boardPhase, MilestoneId = milestoneId ?? (milestones.Length == 1 ? milestones[0].Id : null)
         };
-        return await ShowForm(project, task, fromMilestones: fromMilestones);
+        return await ShowForm(project, task);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Create(int projectId,
         [Bind("Subject,AssigneeId,StartDate,EndDate,Notes,BoardPhase,MilestoneId")] ProjectTask task, bool fromMilestones = false)
     {
-        var project = await access.For(User).Include(project => project.Milestones)
+        if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
+        var project = await access.EditableProjects(User).Include(project => project.Milestones)
             .SingleOrDefaultAsync(project => project.ProjectID == projectId);
         if (project == null)
             return NotFound();
+        if (fromMilestones)
+            return RedirectToAction("EditMilestone", "Projects", new { id = projectId });
         if (project.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
             return Conflict("Reopen the project before adding tasks.");
 
+        if (project.Milestones.Count == 0) return GoToMilestones(projectId, null);
         task.ProjectId = projectId;
-        if (!fromMilestones && task.StartDate != default && task.StartDate.Date < project.StartDate.Date)
+        if (task.StartDate != default && task.StartDate.Date < project.StartDate.Date)
             ModelState.AddModelError(nameof(task.StartDate), $"Start date must be on or after {project.StartDate:dd/MM/yyyy}.");
-        if (!fromMilestones && task.EndDate != default && task.EndDate.Date > project.EndDate.Date)
+        if (task.EndDate != default && task.EndDate.Date > project.EndDate.Date)
             ModelState.AddModelError(nameof(task.EndDate), $"End date must be on or before {project.EndDate:dd/MM/yyyy}.");
-        if (fromMilestones)
-        {
-            task.BoardPhase = null;
-            task.MilestoneId = null;
-        }
         if (task.BoardPhase is { } phase && !project.HasBoardPhase(phase))
             ModelState.AddModelError(nameof(task.BoardPhase), "Choose a phase bucket in this project.");
-        if (task.MilestoneId is int milestoneId && !project.Milestones.Any(milestone =>
-                milestone.Id == milestoneId && (task.BoardPhase == null || task.BoardPhase >= 100 || (int?)milestone.Phase == task.BoardPhase)))
-            ModelState.AddModelError(nameof(task.MilestoneId), "Choose a milestone within the selected phase bucket.");
+        if (task.MilestoneId is not int milestoneId || !project.Milestones.Any(milestone =>
+                milestone.Id == milestoneId && milestone.MatchesTaskPhase(task.BoardPhase)))
+            ModelState.AddModelError(nameof(task.MilestoneId), "Choose a milestone from this project for the task.");
         await ValidateAssignee(project, task);
         if (!ModelState.IsValid)
-            return await ShowForm(project, task, fromMilestones: fromMilestones);
+            return await ShowForm(project, task);
 
         project.Version = Guid.NewGuid();
         db.Tasks.Add(task);
         await db.SaveChangesAsync();
-        if (fromMilestones)
-        {
-            TempData["Notice"] = "Milestone added to the project board.";
-            return RedirectToAction("Details", "Projects", new { id = projectId, view = "milestones" });
-        }
-
         TempData["Notice"] = "Task added.";
-        return BackToProject(projectId);
+        return RedirectToAction("Details", "Projects", new { id = projectId, view = "board", boardMilestone = task.MilestoneId });
     }
 
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Edit(int id, bool fromList = false)
     {
         ViewData["FromTaskList"] = fromList;
@@ -132,11 +134,11 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             .SingleOrDefaultAsync(task => task.Id == id);
         if (task is null) return NotFound();
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
-        if (!CanManageTask() && !IsAssignedToCurrentUser(task)) return Forbid();
+        if (!await CanManageTaskDetails(task) && !IsAssignedToCurrentUser(task)) return Forbid();
         return await ShowForm(task.Project!, task);
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Edit(int id,
         [Bind("Subject,AssigneeId,Status,StartDate,EndDate,Notes,Version")] ProjectTask input, bool fromList = false)
     {
@@ -147,7 +149,7 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             return NotFound();
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         var assigned = IsAssignedToCurrentUser(task);
-        var manager = CanManageTask();
+        var manager = await CanManageTaskDetails(task);
         if (!manager && !assigned) return Forbid();
 
         input.Id = id;
@@ -202,10 +204,10 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return fromList ? RedirectToAction(nameof(Index)) : BackToProject(task.ProjectId);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> MoveToPhase(int projectId, int id, int? phase, Guid version)
     {
-        var task = await VisibleTasks().Include(item => item.Project).ThenInclude(project => project!.Milestones)
+        var task = await ManagedTasks().Include(item => item.Project).ThenInclude(project => project!.Milestones)
             .SingleOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId);
         if (task is null) return NotFound();
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
@@ -230,21 +232,21 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return BackToProject(projectId);
     }
 
-    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Assign(int id, bool fromTask = false)
     {
-        var task = await VisibleTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
+        var task = await ManagedTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
             .SingleOrDefaultAsync(item => item.Id == id);
         ViewData["FromTask"] = fromTask;
         return task is null ? NotFound() : TaskWorkPaused(task)
             ? Conflict("This task cannot be changed while its project is deferred or cancelled.") : await ShowAssignment(task);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Assign(int id, int[] assigneeIds, Guid version, bool fromTask = false, int? removeAssigneeId = null)
     {
         ViewData["FromTask"] = fromTask;
-        var task = await VisibleTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
+        var task = await ManagedTasks().Include(item => item.Project).Include(item => item.AdditionalAssignees)
             .SingleOrDefaultAsync(item => item.Id == id);
         if (task is null) return NotFound();
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
@@ -299,10 +301,10 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return View("Assign", task);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Delete(int id, Guid version, bool fromList = false)
     {
-        var task = await VisibleTasks().Include(task => task.Project).SingleOrDefaultAsync(task => task.Id == id);
+        var task = await ManagedTasks().Include(task => task.Project).SingleOrDefaultAsync(task => task.Id == id);
         if (task == null)
             return NotFound();
         if (task.Status == ProjectTask.DeferredStatus || task.Project!.ProjectStatus is "Completed" or Project.CancelledStatus or Project.DeferredStatus)
@@ -368,21 +370,17 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
 
     private IQueryable<ProjectTask> VisibleTasks()
     {
-        var tasks = access.For(User).SelectMany(project => project.Tasks);
-        if (Role.IsTaskContributor(User) && !CanManageTask() && int.TryParse(users.GetUserId(User), out var id))
-            tasks = tasks.Where(task => task.AssigneeId == id || task.AdditionalAssignees.Any(item => item.UserId == id));
+        var tasks = access.Browse(User).SelectMany(project => project.Tasks);
+        if (!CanManageTask() && int.TryParse(users.GetUserId(User), out var id))
+            tasks = tasks.Where(task => task.Project!.ManagerID == id || task.Project.TeamLeadId == id ||
+                task.AssigneeId == id || task.AdditionalAssignees.Any(item => item.UserId == id));
         return tasks;
     }
 
-    private IQueryable<User> Assignees(Project project)
-    {
-        var accounts = db.Users.Where(user => user.Division == project.Division &&
-            db.UserRoles.Any(membership => membership.UserId == user.Id &&
-                db.Roles.Any(role => role.Id == membership.RoleId && (role.Name == Role.Staff || role.Name == Role.TeamLead))));
-        if (Role.IsTaskContributor(User) && !CanManageTask() && int.TryParse(users.GetUserId(User), out var id))
-            accounts = accounts.Where(user => user.Id == id);
-        return accounts;
-    }
+    private IQueryable<ProjectTask> ManagedTasks() => access.EditableProjects(User).SelectMany(project => project.Tasks);
+
+    private IQueryable<User> Assignees(Project project) =>
+        db.Users.Where(user => user.Division == project.Division && !user.IsDeactivated);
 
     private async Task ValidateAssignee(Project project, ProjectTask task)
     {
@@ -392,22 +390,22 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
             ModelState.AddModelError(nameof(ProjectTask.AssigneeId), "Select an eligible assignee.");
     }
 
-    private async Task<IActionResult> ShowForm(Project project, ProjectTask task, ProjectTask? saved = null, bool fromMilestones = false)
+    private async Task<IActionResult> ShowForm(Project project, ProjectTask task, ProjectTask? saved = null)
     {
         ViewData["TaskProject"] = project;
-        if (task.Id == 0 && !fromMilestones)
+        ViewData["CanManageTaskFields"] = await access.EditableProjects(User).AnyAsync(item => item.ProjectID == project.ProjectID);
+        if (task.Id == 0)
         {
             ViewData["TaskMilestones"] = new SelectList(project.Milestones
-                .Where(milestone => task.BoardPhase == null || task.BoardPhase >= 100 || (int?)milestone.Phase == task.BoardPhase)
+                .Where(milestone => milestone.MatchesTaskPhase(task.BoardPhase))
                 .OrderBy(milestone => milestone.TargetDate).ThenBy(milestone => milestone.Title),
                 nameof(ProjectMilestone.Id), nameof(ProjectMilestone.Title));
         }
-        if (fromMilestones)
-            ViewData["MilestoneProject"] = project;
         if (task.Id != 0)
         {
             saved ??= task;
-            ViewData["CanUpdateTaskStatus"] = (CanManageTask() || IsAssignedToCurrentUser(saved)) && !ReopensCompletedProjectTask(saved, null);
+            ViewData["CanUpdateTaskStatus"] = (ViewData["CanManageTaskFields"] is true || IsAssignedToCurrentUser(saved)) &&
+                !ReopensCompletedProjectTask(saved, null);
             ViewData["SavedTask"] = saved;
             ViewData["SavedAssignee"] = (await db.Users.AsNoTracking()
                 .SingleOrDefaultAsync(user => user.Id == saved.AssigneeId))?.AssignmentLabel;
@@ -419,5 +417,13 @@ public partial class TasksController(PMISDbContext db, ProjectAccess access, Use
         return View("Edit", task);
     }
 
-    private RedirectToActionResult BackToProject(int id) => RedirectToAction("Details", "Projects", new { id });
+    private RedirectToActionResult BackToProject(int id) => RedirectToAction("Details", "Projects", new { id, view = "board" });
+
+    private RedirectToActionResult GoToMilestones(int id, int? boardPhase)
+    {
+        TempData["Notice"] = boardPhase.HasValue
+            ? "Add a milestone for this phase before creating tasks in it."
+            : "Add a milestone before creating tasks.";
+        return RedirectToAction("Details", "Projects", new { id, view = "milestones" });
+    }
 }

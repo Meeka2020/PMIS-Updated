@@ -2,7 +2,8 @@
 @{
     var phase = (LifecyclePhase)ViewData["Phase"]!;
     var listContext = (Dictionary<string, string>)ViewData["LifecycleListContext"]!;
-    var phases = Html.GetEnumSelectList<LifecyclePhase>().ToList();
+    var phases = Html.GetEnumSelectList<LifecyclePhase>()
+        .Where(item => ProjectLifecycle.IsDeliveryPhase((LifecyclePhase)int.Parse(item.Value))).ToList();
     var phaseLabel = phases.Single(item => int.Parse(item.Value) == (int)phase).Text;
     var milestones = Model.Milestones.Where(milestone => milestone.Phase == phase)
         .OrderBy(milestone => milestone.TargetDate).ThenBy(milestone => milestone.Title).ToList();

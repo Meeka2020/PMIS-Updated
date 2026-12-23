@@ -4,6 +4,8 @@
     var projectName = ViewData["ProjectName"] as string;
     var risks = (IReadOnlyList<ProjectRisk>)ViewData["ActiveRisks"]!;
     var issues = (IReadOnlyList<ProjectIssue>)ViewData["ActiveIssues"]!;
+    var tasks = (IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>)ViewData["LinkedTasks"]!;
+    var milestones = (IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem>)ViewData["LinkedMilestones"]!;
     var today = JamaicaTime.FromUtc(DateTime.UtcNow).Date;
     ViewData["Title"] = creating ? "Add Weekly Update" : "Edit Weekly Update";
 }
@@ -41,7 +43,25 @@
     <span asp-validation-for="Highlights" id="Highlights-error" class="text-danger"></span>
 </div></div>
 </fieldset><fieldset class="record-edit-card">
-    <legend><span class="project-section-number" aria-hidden="true">02</span>Risks, issues and next steps</legend>
+    <legend><span class="project-section-number" aria-hidden="true">02</span>Related work</legend>
+    <div class="record-edit-fields">
+        <div class="edit-field">
+            <label asp-for="TaskId" class="form-label"></label>
+            <select asp-for="TaskId" asp-items="tasks" class="form-select" aria-describedby="TaskId-error">
+                <option value="">No linked task</option>
+            </select>
+            <span asp-validation-for="TaskId" id="TaskId-error" class="text-danger"></span>
+        </div>
+        <div class="edit-field">
+            <label asp-for="MilestoneId" class="form-label"></label>
+            <select asp-for="MilestoneId" asp-items="milestones" class="form-select" aria-describedby="MilestoneId-error">
+                <option value="">No linked milestone</option>
+            </select>
+            <span asp-validation-for="MilestoneId" id="MilestoneId-error" class="text-danger"></span>
+        </div>
+    </div>
+</fieldset><fieldset class="record-edit-card">
+    <legend><span class="project-section-number" aria-hidden="true">03</span>Risks, issues and next steps</legend>
     <div class="record-edit-fields"><div class="edit-field">
     <label asp-for="Risks" class="form-label">@Html.DisplayNameFor(model => model.Risks) <span class="field-note">(optional)</span></label>
     <textarea asp-for="Risks" class="form-control" rows="3" aria-describedby="Risks-error"></textarea>

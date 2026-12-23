@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using PMIS.Data;
@@ -8,9 +9,10 @@ using PMIS.Repositories;
 
 namespace PMIS.Controllers;
 
-[Authorize(Roles = Role.DepartmentManagers)]
+[Authorize]
 public class UpdatesController(PMISDbContext db, ProjectAccess access) : Controller
 {
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Create(int projectId)
     {
         if (!await LoadEditor(projectId))
@@ -18,17 +20,19 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
         return View("Edit", new ProjectUpdate { ProjectId = projectId, UpdatedOn = JamaicaTime.FromUtc(DateTime.UtcNow).Date });
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Create(int projectId,
-        [Bind("UpdatedOn,Highlights,Risks,NextSteps,Issues")] ProjectUpdate update, bool registersReviewed)
+        [Bind("UpdatedOn,Highlights,Risks,NextSteps,Issues,TaskId,MilestoneId")] ProjectUpdate update, bool registersReviewed)
     {
         if (!await LoadProjectName(projectId))
             return NotFound();
         update.ProjectId = projectId;
         ValidateRegisterReview(registersReviewed);
+        await ValidateLinks(update);
         if (!ModelState.IsValid)
         {
             await LoadRegisters(projectId);
+            await LoadLinkOptions(projectId, null);
             return View("Edit", update);
         }
 
@@ -40,17 +44,18 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
         return BackToProject(projectId);
     }
 
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Edit(int id)
     {
         var update = await VisibleUpdates().AsNoTracking().SingleOrDefaultAsync(update => update.Id == id);
-        if (update == null || !await LoadEditor(update.ProjectId))
+        if (update == null || !await LoadEditor(update.ProjectId, update.TaskId))
             return NotFound();
         ViewData["SavedUpdate"] = update;
         return View(update);
     }
 
-    [HttpPost]
-    public async Task<IActionResult> Edit(int id, [Bind("UpdatedOn,Highlights,Risks,NextSteps,Issues,Version")] ProjectUpdate input,
+    [HttpPost, SponsorAccess]
+    public async Task<IActionResult> Edit(int id, [Bind("UpdatedOn,Highlights,Risks,NextSteps,Issues,TaskId,MilestoneId,Version")] ProjectUpdate input,
         bool registersReviewed)
     {
         var update = await VisibleUpdates().SingleOrDefaultAsync(update => update.Id == id);
@@ -60,9 +65,10 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
         input.ProjectId = update.ProjectId;
         input.SubmittedById = update.SubmittedById;
         ValidateRegisterReview(registersReviewed);
+        await ValidateLinks(input, update.TaskId);
         if (!ModelState.IsValid)
         {
-            if (!await LoadEditor(update.ProjectId))
+            if (!await LoadEditor(update.ProjectId, update.TaskId))
                 return NotFound();
             ViewData["SavedUpdate"] = update;
             return View(input);
@@ -76,7 +82,7 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
         return BackToProject(update.ProjectId);
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> Delete(int id)
     {
         var update = await VisibleUpdates().SingleOrDefaultAsync(update => update.Id == id);
@@ -88,7 +94,7 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
         return BackToProject(update.ProjectId);
     }
 
-    private IQueryable<ProjectUpdate> VisibleUpdates() => access.For(User).SelectMany(project => project.Updates);
+    private IQueryable<ProjectUpdate> VisibleUpdates() => access.EditableProjects(User).SelectMany(project => project.Updates);
 
     private void ValidateRegisterReview(bool registersReviewed)
     {
@@ -97,12 +103,38 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
             ModelState.AddModelError("registersReviewed", "Confirm you reviewed the project risks and issues.");
     }
 
-    private async Task<bool> LoadEditor(int projectId)
+    private async Task<bool> LoadEditor(int projectId, int? savedTaskId = null)
     {
         if (!await LoadProjectName(projectId))
             return false;
         await LoadRegisters(projectId);
+        await LoadLinkOptions(projectId, savedTaskId);
         return true;
+    }
+
+    private async Task ValidateLinks(ProjectUpdate update, int? savedTaskId = null)
+    {
+        if (update.TaskId is int taskId && !await ProjectTasks(update.ProjectId, savedTaskId).AnyAsync(task => task.Id == taskId))
+            ModelState.AddModelError(nameof(ProjectUpdate.TaskId), "Select a task from this project.");
+        if (update.MilestoneId is int milestoneId &&
+            !await db.Milestones.AnyAsync(milestone => milestone.ProjectId == update.ProjectId && milestone.Id == milestoneId))
+            ModelState.AddModelError(nameof(ProjectUpdate.MilestoneId), "Select a milestone from this project.");
+    }
+
+    private IQueryable<ProjectTask> ProjectTasks(int projectId, int? savedTaskId) =>
+        db.Tasks.IgnoreQueryFilters().Where(task => task.ProjectId == projectId &&
+            (task.DeletedAt == null || task.Id == savedTaskId));
+
+    private async Task LoadLinkOptions(int projectId, int? savedTaskId)
+    {
+        var tasks = await ProjectTasks(projectId, savedTaskId).OrderBy(task => task.Subject).ThenBy(task => task.Id)
+            .Select(task => new { task.Id, task.Subject, task.DeletedAt }).ToListAsync();
+        ViewData["LinkedTasks"] = tasks.Select(task => new SelectListItem(
+            $"TASK-{task.Id:D3} · {task.Subject}{(task.DeletedAt.HasValue ? " (deleted)" : "")}", task.Id.ToString())).ToArray();
+        var milestones = await db.Milestones.Where(milestone => milestone.ProjectId == projectId)
+            .OrderBy(milestone => milestone.TargetDate).ThenBy(milestone => milestone.Title).ThenBy(milestone => milestone.Id)
+            .Select(milestone => new { milestone.Id, milestone.Title }).ToListAsync();
+        ViewData["LinkedMilestones"] = new SelectList(milestones, "Id", "Title");
     }
 
     private async Task LoadRegisters(int projectId)
@@ -119,7 +151,7 @@ public class UpdatesController(PMISDbContext db, ProjectAccess access) : Control
 
     private async Task<bool> LoadProjectName(int id)
     {
-        var name = await access.For(User).Where(project => project.ProjectID == id)
+        var name = await access.EditableProjects(User).Where(project => project.ProjectID == id)
             .Select(project => project.ProjectName).SingleOrDefaultAsync();
         ViewData["ProjectName"] = name;
         return name != null;

@@ -35,8 +35,6 @@ public partial class PortfolioController
         DateOnly? fromDate = null, DateOnly? toDate = null, string? dateField = null, int page = 1, string? summary = null)
     {
         var projects = access.For(User);
-        ViewData["CanReportIssue"] = await access.ReportingProjects(User)
-            .AnyAsync(project => !projectId.HasValue || project.ProjectID == projectId);
         var query = VisibleIssues().AsNoTracking();
         if (history)
             mine = false;

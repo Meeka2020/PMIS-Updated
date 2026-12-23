@@ -51,10 +51,11 @@ public class User : IdentityUser<int>
         {
             if (string.IsNullOrWhiteSpace(PersonnelNumber))
                 return string.IsNullOrWhiteSpace(FullName) ? DisplayName : $"{DisplayName} ({UserName})";
+            if (PersonnelType == PMIS.Models.PersonnelType.Civilian)
+                return $"{DisplayName} Emp# {PersonnelNumber}";
             var label = PersonnelType switch
             {
                 PMIS.Models.PersonnelType.PoliceOfficer => "Regulation no.",
-                PMIS.Models.PersonnelType.Civilian => "Employment no.",
                 _ => "Personnel no."
             };
             return $"{DisplayName} ({label} {PersonnelNumber})";

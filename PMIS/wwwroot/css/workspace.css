@@ -113,6 +113,11 @@
 .panel-heading > a, .panel-heading > span { font-size: var(--workspace-small-text); }
 .panel-heading > a { color: #075abb; font-weight: 650; }
 .panel-table { border: 0; border-radius: 0; }
+.risk-entry-form { display: flex; flex-direction: column; max-width: 56rem; background: #f6f9fd; }
+.risk-context { border: 1px solid #d7e4f4; border-radius: .55rem; background: #edf4fc; overflow-wrap: anywhere; }
+.risk-context-project { border-inline-start: .25rem solid #1766b3; }
+.risk-context h2 { color: #123860; }
+.risk-entry-actions { flex: none; border-top: 1px solid #d9e3ee; background: #fff; border-radius: 0 0 .65rem .65rem; }
 .table-scroll {
     max-height: clamp(12rem, 48dvh, 28rem);
     overflow: auto;
@@ -1098,6 +1103,8 @@
     }
     .scroll-editor-page .issue-editor,
     .task-details-scroll > :is(.task-workspace-grid, .panel) { max-width: 76rem; }
+    .scroll-editor-page > .risk-entry-form { flex: 1; min-height: 0; }
+    .risk-entry-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 }
 
 .lifecycle-tabs {

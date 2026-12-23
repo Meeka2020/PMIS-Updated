@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PMIS.Models;
@@ -28,7 +27,7 @@ public partial class ProjectsController
                     : $"Project ends {Project.EndDate:dd MMM yyyy}.";
     }
 
-    [HttpGet, Authorize(Roles = Role.ProjectRoles)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Defer(int id, int? taskId, int? milestoneId, int? deferralId)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
@@ -71,7 +70,7 @@ public partial class ProjectsController
             IsDeferralManager(target.Project, account) && target.IsDeferred, history));
     }
 
-    [HttpPost, Authorize(Roles = Role.ProjectRoles)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> SubmitDeferral(int id, int? taskId, int? milestoneId, string? reason,
         DateOnly? proposedDate, DateOnly? proposedProjectEnd, DateOnly? reviewDate, string? scheduleImpact)
     {
@@ -141,7 +140,7 @@ public partial class ProjectsController
         return RedirectToAction(nameof(Defer), null, new { id, taskId, milestoneId, deferralId = request.Id }, $"deferral-{request.Id}");
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> ReviewWorkDeferral(int id, Guid version, string? decision, string? reason)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
@@ -161,19 +160,17 @@ public partial class ProjectsController
         return await SaveDecision(request.ProjectId, "Deferral decision recorded.", request.Id);
     }
 
-    [HttpPost, SponsorAccess, Authorize(Roles = Role.DepartmentManagers + "," + Role.ProjectSponsor)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> ResolveDeferral(int id, Guid version, string? outcome, string? reason)
     {
         if (!int.TryParse(users.GetUserId(User), out var account)) return Forbid();
         var request = await db.ProjectDecisions.Include(item => item.Project).SingleOrDefaultAsync(item => item.Id == id);
         if (request is null || !request.IsDeferral || request.Status != ProjectDecision.Approved || request.ResolvedAt.HasValue)
             return NotFound();
-        var sponsor = User.IsInRole(Role.ProjectSponsor);
-        var allowed = sponsor
-            ? outcome == ProjectDecision.Cancelled && request.Kind != ProjectDecisionKind.Deferral &&
-                await access.SponsorDecisions(account).AnyAsync(item => item.Id == id)
-            : IsDeferralManager(request.Project, account) &&
-                (outcome == "Resumed" || outcome == ProjectDecision.Cancelled && request.ManagerReview);
+        var allowed = IsDeferralManager(request.Project, account)
+            ? outcome == "Resumed" || outcome == ProjectDecision.Cancelled && request.ManagerReview
+            : outcome == ProjectDecision.Cancelled && request.Kind != ProjectDecisionKind.Deferral &&
+                await access.SponsorDecisions(account).AnyAsync(item => item.Id == id);
         if (!allowed) return Forbid();
         reason = reason?.Trim();
         if (request.Version != version || reason is not { Length: > 0 and <= 1000 })
@@ -220,7 +217,7 @@ public partial class ProjectsController
         return await SaveDecision(request.ProjectId, outcome == "Resumed" ? "Deferred work resumed." : "Deferred work cancelled.");
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> RequestProjectResumption(int id, Guid version,
         [ModelBinder(BinderType = typeof(ProjectDateBinder))] DateOnly? resumeDate, string? reason)
     {
@@ -340,7 +337,7 @@ public partial class ProjectsController
     private async Task<DeferralTarget?> VisibleDeferralTarget(int id, int? taskId, int? milestoneId, int account)
     {
         if (taskId.HasValue && milestoneId.HasValue) return null;
-        var project = await access.For(User).SingleOrDefaultAsync(item => item.ProjectID == id);
+        var project = await access.Browse(User).SingleOrDefaultAsync(item => item.ProjectID == id);
         if (project is null) return null;
         if (!IsDeferralManager(project, account))
         {
@@ -367,8 +364,7 @@ public partial class ProjectsController
         return new(project, null, milestone);
     }
 
-    private bool IsDeferralManager(Project project, int account) =>
-        project.ManagerID == account && Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    private static bool IsDeferralManager(Project project, int account) => project.ManagerID == account;
 
     private static ProjectDecisionKind DeferralKind(int? taskId, int? milestoneId) =>
         taskId.HasValue ? ProjectDecisionKind.TaskDeferral :

@@ -200,4 +200,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.TaskW
     EXEC(N'CREATE UNIQUE INDEX IX_TaskWorkUpdates_SubmissionKey ON dbo.TaskWorkUpdates(SubmissionKey)
            WHERE SubmissionKey IS NOT NULL;');
 
+IF COL_LENGTH(N'dbo.Projects', N'TeamLeadId') IS NULL
+    ALTER TABLE dbo.Projects ADD TeamLeadId int NULL;
+IF OBJECT_ID(N'dbo.FK_Projects_AspNetUsers_TeamLeadId', N'F') IS NULL
+    EXEC(N'ALTER TABLE dbo.Projects ADD CONSTRAINT FK_Projects_AspNetUsers_TeamLeadId
+        FOREIGN KEY (TeamLeadId) REFERENCES dbo.AspNetUsers(Id);');
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Projects') AND name = N'IX_Projects_TeamLeadId')
+    EXEC(N'CREATE INDEX IX_Projects_TeamLeadId ON dbo.Projects(TeamLeadId);');
+
 COMMIT TRANSACTION;

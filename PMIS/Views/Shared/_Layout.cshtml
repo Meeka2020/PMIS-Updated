@@ -1,3 +1,5 @@
+@inject PMIS.Repositories.ProjectAccess WorkspaceAccess
+@using Microsoft.EntityFrameworkCore
 @{
     var controller = ViewContext.RouteData.Values["controller"]?.ToString();
     var action = ViewContext.RouteData.Values["action"]?.ToString();
@@ -5,8 +7,9 @@
     var accountName = User.Identity?.Name ?? "Account";
     var showWorkspace = signedIn && (controller != "Account" || action != "Login") &&
         ViewData["PasswordSetupRequired"] is not true;
-    var sponsorWorkspace = User.IsInRole(Role.ProjectSponsor);
-    var projectAccess = !sponsorWorkspace && Role.ProjectRoles.Split(',').Any(User.IsInRole);
+    var sponsorWorkspace = showWorkspace && await WorkspaceAccess.CanAccessSponsorWorkspace(User);
+    var projectAccess = showWorkspace && (Role.ProjectRoles.Split(',').Any(User.IsInRole) ||
+        sponsorWorkspace || await WorkspaceAccess.Browse(User).AnyAsync());
     var homeController = projectAccess || sponsorWorkspace ? "Dashboard" : "Account";
     var homeAction = projectAccess || sponsorWorkspace ? "Index" : Role.AccountManagers.Split(',').Any(User.IsInRole) ? "Users" : "Profile";
     var showLogin = controller == "Account" && action == "Login";
@@ -26,11 +29,14 @@
     };
     var sponsorItems = new (string Label, string Icon, string Controller, string Action, string Roles)[]
     {
-        ("Home", "house-door", "Dashboard", "Index", Role.ProjectSponsor),
         ("Charter Reviews", "file-earmark-check", "Projects", "Charters", Role.ProjectSponsor),
-        ("Changes and Closeout", "clipboard-check", "Projects", "DecisionQueue", Role.ProjectSponsor)
+        ("Changes and Closeout", "clipboard-check", "Projects", "DecisionQueue", Role.ProjectSponsor),
+        ("Sponsor Reports", "bar-chart", "Projects", "SponsorReport", Role.ProjectSponsor)
     };
-    var visibleNavigation = sponsorWorkspace ? sponsorItems : items.Where(item => item.Roles.Split(',').Any(User.IsInRole)).ToArray();
+    var visibleNavigation = items.Where(item => item.Action == "Index" && (item.Controller is "Projects" or "Tasks")
+        ? projectAccess : item.Controller == "Dashboard" ? homeController == "Dashboard" : item.Roles.Split(',').Any(User.IsInRole));
+    if (sponsorWorkspace)
+        visibleNavigation = visibleNavigation.Concat(sponsorItems);
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -69,10 +75,14 @@
                         {
                             var active = controller == item.Controller && (item.Controller switch
                             {
-                                "Projects" when sponsorWorkspace => item.Action == "Charters"
-                                    ? action is "Charters" or "ReviewCharter" or "DecideCharter"
-                                    : action is "DecisionQueue" or "Decisions" or "RecordProjectDecision",
-                                "Projects" => (action == "Report") == (item.Action == "Report"),
+                                "Projects" => item.Action switch
+                                {
+                                    "Charters" => action is "Charters" or "ReviewCharter" or "DecideCharter",
+                                    "DecisionQueue" => action is "DecisionQueue" or "Decisions" or "RecordProjectDecision",
+                                    "SponsorReport" => action == "SponsorReport",
+                                    "Report" => action == "Report",
+                                    _ => action is "Index" or "Details" or "Edit" or "Create" or "Charter"
+                                },
                                 "Portfolio" => item.Action switch
                                 {
                                     "Milestones" => action is "Milestones" or "Schedule",

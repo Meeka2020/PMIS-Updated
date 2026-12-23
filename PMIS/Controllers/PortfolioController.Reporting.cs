@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using PMIS.Models;
 
 namespace PMIS.Controllers;
 
@@ -17,8 +18,10 @@ public partial class PortfolioController
 
     private async Task LoadReportingWork(int projectId, int accountId)
     {
-        ViewData["ReportingTasks"] = await access.ReportingTasks(projectId, accountId).OrderBy(task => task.Subject)
-            .Select(task => new SelectListItem(task.Subject, task.Id.ToString())).ToListAsync();
+        var tasks = await access.ReportingTasks(projectId, accountId).OrderBy(task => task.Subject).ThenBy(task => task.Id)
+            .Select(task => new ReportingTaskDetails(task.Id, task.Subject, task.Status, task.StartDate, task.EndDate)).ToListAsync();
+        ViewData["ReportingTaskDetails"] = tasks;
+        ViewData["ReportingTasks"] = tasks.Select(task => new SelectListItem(task.Subject, task.Id.ToString())).ToArray();
         ViewData["ReportingMilestones"] = await access.ReportingMilestones(projectId, accountId).OrderBy(milestone => milestone.Title)
             .Select(milestone => new SelectListItem(milestone.Title, milestone.Id.ToString())).ToListAsync();
     }

@@ -2,8 +2,7 @@
 @{
     var today = DateOnly.FromDateTime(JamaicaTime.FromUtc(DateTime.UtcNow).Date);
     var projectOpen = Model.ProjectStatus is "Upcoming" or "Active" or "Delayed";
-    var canManage = Model.ProjectStatus != Project.CancelledStatus &&
-        (User.IsInRole(Role.Manager) || User.IsInRole(Role.CommandingOfficer) || User.IsInRole(Role.Administrator));
+    var canManage = Model.ProjectStatus != Project.CancelledStatus && ViewData["CanEditProjectDetails"] is true;
     var names = (IReadOnlyDictionary<int, string?>)ViewData["Names"]!;
     var accountId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
     var dateRequests = (ILookup<int, MilestoneDateRequest>)ViewData["MilestoneDateRequests"]!;
@@ -35,7 +34,9 @@
 </div>
 @if (rows.Count == 0)
 {
-    <p class="panel panel-empty">No milestones have been added to this project.</p>
+    <p class="panel panel-empty">@(canManage
+        ? "Add a milestone first, then link its tasks from the Board."
+        : "No milestones have been added to this project.")</p>
 }
 else
 {
@@ -60,7 +61,7 @@ else
                         {
                             <p><span class="badge text-bg-danger">Overdue at deferral</span></p>
                         }
-                        @if ((Model.ManagerID == accountId && Role.DepartmentManagers.Split(',').Any(User.IsInRole) ||
+                        @if ((Model.ManagerID == accountId ||
                             Role.IsTaskContributor(User) && (milestone.OwnerId == accountId || myTasks.Any(task => task.Status != ProjectTask.CancelledStatus))) &&
                             (deferral is not null || projectOpen && status is not ("Completed" or "Cancelled")))
                         {
@@ -116,7 +117,7 @@ else
                         {
                             <div class="d-flex gap-3 mt-2">
                                 <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@Model.ProjectID"
-                                   asp-route-milestoneId="@milestone.Id">Record risk</a>
+                                   asp-route-milestoneId="@milestone.Id">Record Risk</a>
                                 <a asp-controller="Portfolio" asp-action="EditIssue" asp-route-projectId="@Model.ProjectID"
                                    asp-route-milestoneId="@milestone.Id">Report issue</a>
                             </div>

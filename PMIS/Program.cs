@@ -110,6 +110,20 @@ if (args.Contains("--initialize-milestones"))
     return;
 }
 
+if (args.Contains("--initialize-project-decisions"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await DatabaseSetup.InitializeProjectDecisionsAsync(scope.ServiceProvider.GetRequiredService<PMISDbContext>());
+    return;
+}
+
+if (args.Contains("--initialize-project-updates"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await DatabaseSetup.InitializeProjectUpdatesAsync(scope.ServiceProvider.GetRequiredService<PMISDbContext>());
+    return;
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
@@ -140,7 +154,8 @@ app.Use(async (context, next) =>
             context.Response.Redirect(context.Request.PathBase + "/Account/Password");
             return;
         }
-        if (context.User.IsInRole(Role.ProjectSponsor) && context.GetEndpoint()?.Metadata.GetMetadata<SponsorAccessAttribute>() is null)
+        if (context.User.IsInRole(Role.ProjectSponsor) && !Role.ProjectRoles.Split(',').Any(context.User.IsInRole) &&
+            context.GetEndpoint()?.Metadata.GetMetadata<SponsorAccessAttribute>() is null)
         {
             await context.ForbidAsync();
             return;

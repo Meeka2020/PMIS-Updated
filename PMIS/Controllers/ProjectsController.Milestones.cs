@@ -8,7 +8,7 @@ namespace PMIS.Controllers;
 
 public partial class ProjectsController
 {
-    [HttpGet, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> EditMilestone(int id, int? milestoneId)
     {
         var project = await MilestoneProject(id);
@@ -26,7 +26,7 @@ public partial class ProjectsController
         return View(milestone);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> EditMilestone(int id, int? milestoneId,
         [Bind("Title,TargetDate,Completed,Version,Phase,OwnerId")] ProjectMilestone input, int[] taskIds)
     {
@@ -50,7 +50,11 @@ public partial class ProjectsController
             ModelState.AddModelError("", "Choose tasks from this project that are available to link.");
         if (input.TargetDate == default)
             ModelState.AddModelError(nameof(input.TargetDate), "Choose a target date.");
-        if (!input.Phase.HasValue || !Enum.IsDefined(input.Phase.Value))
+        var existingPhase = milestone.Phase;
+        var legacyPhase = existingPhase is LifecyclePhase saved && !ProjectLifecycle.IsDeliveryPhase(saved);
+        var phase = input.Phase ?? (legacyPhase ? existingPhase : null);
+        if (phase is not LifecyclePhase requested ||
+            (!ProjectLifecycle.IsDeliveryPhase(requested) && requested != existingPhase))
             ModelState.AddModelError(nameof(input.Phase), "Choose a lifecycle phase.");
         var owners = await LoadMilestoneOwners(project, milestone.OwnerId);
         if (input.OwnerId is int ownerId && !owners.Contains(ownerId))
@@ -66,7 +70,7 @@ public partial class ProjectsController
 
         milestone.Title = input.Title.Trim();
         milestone.TargetDate = input.TargetDate;
-        milestone.Phase = input.Phase;
+        milestone.Phase = phase;
         milestone.OwnerId = input.OwnerId;
         milestone.Completed = selected.Count == 0 && input.Completed;
         milestone.Version = Guid.NewGuid();
@@ -90,11 +94,16 @@ public partial class ProjectsController
         {
             return Conflict("The milestone or its tasks changed. Reopen it before saving.");
         }
+        if (!milestoneId.HasValue)
+        {
+            TempData["Notice"] = "Milestone added. Use New task on the Board to add work to this milestone.";
+            return RedirectToAction(nameof(Details), new { id, view = "board", boardMilestone = milestone.Id });
+        }
         TempData["Notice"] = "Milestone saved.";
         return RedirectToAction(nameof(Details), null, new { id, view = "milestones", milestoneId = milestone.Id }, $"milestone-{milestone.Id}");
     }
 
-    private Task<Project?> MilestoneProject(int id) => access.For(User)
+    private Task<Project?> MilestoneProject(int id) => access.EditableProjects(User)
         .Include(project => project.Milestones).Include(project => project.Tasks).ThenInclude(task => task.AdditionalAssignees)
         .AsSplitQuery().SingleOrDefaultAsync(project => project.ProjectID == id);
 

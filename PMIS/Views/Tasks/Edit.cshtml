@@ -5,11 +5,9 @@
     var fromList = !creating && ViewData["FromTaskList"] is true;
     var taskProject = (Project)ViewData["TaskProject"]!;
     var projectName = taskProject.ProjectName;
-    var milestoneProject = ViewData["MilestoneProject"] as Project;
-    var addingMilestone = creating && milestoneProject != null;
-    ViewData["Title"] = addingMilestone ? "Add Milestone" : creating ? "New Task" : "Edit Task";
-    var limitToProject = creating && !addingMilestone;
-    var canManageFields = creating || Role.DepartmentManagers.Split(',').Any(User.IsInRole);
+    ViewData["Title"] = creating ? "New Task" : "Edit Task";
+    var limitToProject = creating;
+    var canManageFields = creating || ViewData["CanManageTaskFields"] is true;
     var earliestDate = limitToProject ? taskProject.StartDate.ToString("yyyy-MM-dd") : null;
     var latestDate = limitToProject ? taskProject.EndDate.ToString("yyyy-MM-dd") : null;
 }
@@ -24,19 +22,15 @@
         <a asp-controller="Projects" asp-action="Index">Projects</a><span aria-hidden="true">/</span>
         <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId">@projectName</a><span aria-hidden="true">/</span>
     }
-    @if (addingMilestone)
-    {
-        <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="milestones">Milestones</a><span aria-hidden="true">/</span>
-    }
     <span aria-current="page">@ViewData["Title"]</span>
 </nav>
 <header class="project-create-heading">
     <span class="project-create-icon" aria-hidden="true"><i class="bi bi-pencil-square"></i></span>
-    <div><h1>@ViewData["Title"]</h1><p>@(addingMilestone ? "Add a deliverable to the project board and roadmap." : canManageFields ? "Set task details, ownership, and schedule." : "Update task status and notes.")</p></div>
+    <div><h1>@ViewData["Title"]</h1><p>@(canManageFields ? "Set task details, ownership, and schedule." : "Update task status and notes.")</p></div>
 </header>
-<form method="post" asp-action="@(creating ? "Create" : "Edit")" asp-route-id="@(creating ? (int?)null : Model.Id)" asp-route-projectId="@Model.ProjectId" asp-route-fromMilestones="@(addingMilestone ? "true" : null)" asp-route-fromList="@(fromList ? "true" : null)" class="record-editor" data-validate>
+<form method="post" asp-action="@(creating ? "Create" : "Edit")" asp-route-id="@(creating ? (int?)null : Model.Id)" asp-route-projectId="@Model.ProjectId" asp-route-fromList="@(fromList ? "true" : null)" class="record-editor" data-validate>
     <input asp-for="Version" type="hidden" />
-    @if (creating && !addingMilestone)
+    @if (creating)
     {
         <input asp-for="BoardPhase" type="hidden" />
         <span asp-validation-for="BoardPhase" class="text-danger"></span>
@@ -45,9 +39,9 @@
     <div class="record-edit-grid">
         <div class="record-edit-main">
 <fieldset class="record-edit-card">
-    <legend><span class="project-section-number" aria-hidden="true">01</span>@(addingMilestone ? "Milestone details" : "Task details")</legend>
+    <legend><span class="project-section-number" aria-hidden="true">01</span>Task details</legend>
     <div class="record-edit-fields"><div class="edit-field">
-    <label asp-for="Subject" class="form-label">@(addingMilestone ? "Milestone name" : "Subject")</label>
+    <label asp-for="Subject" class="form-label"></label>
     @if (canManageFields)
     {
         <input asp-for="Subject" class="form-control" aria-describedby="Subject-error" />
@@ -68,7 +62,7 @@
     }
     <div class="edit-field">
         <label asp-for="MilestoneId" class="form-label"></label>
-        <select asp-for="MilestoneId" asp-items="taskMilestones" class="form-select"><option value="">No milestone</option></select>
+        <select asp-for="MilestoneId" asp-items="taskMilestones" class="form-select" required><option value="">Choose a milestone</option></select>
         <span asp-validation-for="MilestoneId" class="text-danger"></span>
     </div>
 }
@@ -114,7 +108,7 @@
     </div>
     <span asp-validation-for="StartDate" id="StartDate-error" class="text-danger"></span>
 </div><div class="edit-field">
-    <label asp-for="EndDate" class="form-label">@(addingMilestone ? "Due date" : "End date")</label>
+    <label asp-for="EndDate" class="form-label"></label>
     <div class="project-date-input" data-project-date>
         <input asp-for="EndDate" type="text" asp-format="{0:dd/MM/yyyy}" placeholder="DD/MM/YYYY" autocomplete="off"
                class="form-control" aria-describedby="task-date-format EndDate-error" required />
@@ -192,9 +186,9 @@
         }
         else
         {
-            <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="@(addingMilestone ? "milestones" : "board")" class="btn btn-outline-secondary">Cancel</a>
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.ProjectId" asp-route-view="board" class="btn btn-outline-secondary">Cancel</a>
         }
-        <button type="submit" class="btn btn-primary">@(addingMilestone ? "Save Milestone" : "Save Task")</button>
+        <button type="submit" class="btn btn-primary">Save Task</button>
     </div>
 </form>
 </div>

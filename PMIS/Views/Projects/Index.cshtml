@@ -2,13 +2,19 @@
 @{
     ViewData["Title"] = "Projects";
     var upcomingMilestones = ViewData["UpcomingProjectMilestones"] as IReadOnlyList<PortfolioMilestone>;
+    var milestonePage = ViewData["UpcomingMilestonePage"] as int? ?? 1;
     var deferrals = ViewData["ProjectDirectoryDeferrals"] as IReadOnlyList<ProjectDecision>;
+    var sponsored = ViewData["SponsoredProjectIds"] as IReadOnlySet<int>;
+    var team = ViewData["TeamProjectIds"] as IReadOnlySet<int>;
+    var viewerId = int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var accountId) ? accountId : (int?)null;
+    var assignedOnly = ViewData["AssignedOnly"] is true;
     var filtered = Model.Search.Length > 0 || !string.IsNullOrWhiteSpace(Model.Status) || !string.IsNullOrWhiteSpace(Model.Division);
     var listContext = new Dictionary<string, string>();
     if (Model.Status is { Length: > 0 }) listContext["listStatus"] = Model.Status;
     if (Model.Division is { Length: > 0 }) listContext["listDivision"] = Model.Division;
     if (Model.Search.Length > 0) listContext["listSearch"] = Model.Search;
     if (Model.Page > 1) listContext["listPage"] = Model.Page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    if (assignedOnly) listContext["listAssignedOnly"] = "true";
     var first = Model.Total == 0 ? 0 : (Model.Page - 1) * Model.PageSize + 1;
     var last = first + Model.Projects.Count - 1;
     Dictionary<string, string> PageRoute(int pageNumber)
@@ -17,12 +23,16 @@
         if (Model.Status is { Length: > 0 }) values["status"] = Model.Status;
         if (Model.Division is { Length: > 0 }) values["division"] = Model.Division;
         if (Model.Search.Length > 0) values["search"] = Model.Search;
+        if (assignedOnly) values["assignedOnly"] = "true";
+        if (milestonePage > 1) values["milestonePage"] = milestonePage.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return values;
     }
 }
 <header class="page-heading">
     <div><h1>Projects</h1><p>@(User.IsInRole(Role.Staff) && !Role.DepartmentManagers.Split(',').Any(User.IsInRole) ? "View your project assignments and schedules." : "View and manage projects across your formations.")</p></div>
     <div class="heading-actions">
+        <a asp-action="Index" asp-route-assignedOnly="@(!assignedOnly)" asp-route-status="@Model.Status"
+           class="btn btn-outline-primary">@(assignedOnly ? "All visible projects" : "My Projects")</a>
         @if (User.IsInRole(Role.PmoOfficer))
         {
             <a asp-action="PhaseReviews" class="btn btn-outline-primary">Phase reviews</a>
@@ -35,21 +45,23 @@
 </header>
 <div class="panel project-directory @(upcomingMilestones is null && deferrals is null ? "directory-fill" : null)">
     <nav class="section-tabs" aria-label="Project status">
-        <a asp-action="Index" asp-route-search="@Model.Search" asp-route-division="@Model.Division" aria-current="@(string.IsNullOrEmpty(Model.Status) ? "page" : null)">All projects <span>@Model.StatusCounts.Values.Sum()</span></a>
+        <a asp-action="Index" asp-route-assignedOnly="@assignedOnly" asp-route-search="@Model.Search" asp-route-division="@Model.Division"
+           aria-current="@(string.IsNullOrEmpty(Model.Status) ? "page" : null)">All projects <span>@Model.StatusCounts.Values.Sum()</span></a>
         @foreach (var status in Project.Statuses.Concat(Model.StatusCounts.ContainsKey(Project.CancelledStatus) ? new[] { Project.CancelledStatus } : Array.Empty<string>()))
         {
-            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-division="@Model.Division" asp-route-status="@status" aria-current="@(Model.Status == status ? "page" : null)">@PortfolioDisplay.Health(status) <span>@Model.StatusCounts.GetValueOrDefault(status)</span></a>
+            <a asp-action="Index" asp-route-assignedOnly="@assignedOnly" asp-route-search="@Model.Search" asp-route-division="@Model.Division" asp-route-status="@status" aria-current="@(Model.Status == status ? "page" : null)">@PortfolioDisplay.Health(status) <span>@Model.StatusCounts.GetValueOrDefault(status)</span></a>
         }
     </nav>
     <form method="get" asp-action="Index" class="directory-filters" aria-label="Filter projects">
         <input type="hidden" name="status" value="@Model.Status" />
+        @if (assignedOnly) { <input type="hidden" name="assignedOnly" value="true" /> }
         <div><label for="search" class="form-label">Search projects</label><input type="search" id="search" name="search" value="@Model.Search" placeholder="Project name or code" class="form-control" /></div>
         <div><label for="division" class="form-label">Formation</label><select class="form-select" name="division" id="division" data-formation-search>
             <option value="">All formations</option>
             @foreach (var division in Model.Divisions) { <option selected="@(division == Model.Division)">@division</option> }
         </select></div>
         <div class="filter-actions"><button class="btn btn-outline-primary" type="submit"><i class="bi bi-funnel" aria-hidden="true"></i>Apply filters</button>
-        @if (filtered) { <a asp-action="Index" class="btn btn-outline-secondary">Clear filters</a> }</div>
+        @if (filtered) { <a asp-action="Index" asp-route-assignedOnly="@assignedOnly" class="btn btn-outline-secondary">Clear filters</a> }</div>
     </form>
     @if (deferrals is not null)
     {
@@ -84,7 +96,10 @@
     }
     @if (upcomingMilestones is not null)
     {
-        <partial name="_UpcomingMilestones" model="upcomingMilestones" />
+        var filters = PageRoute(Model.Page).ToDictionary(item => item.Key, item => (string?)item.Value);
+        var pagination = new ListPagination(milestonePage, upcomingMilestones.Count, 5, "Index", "milestones",
+            filters, "milestonePage", "upcoming-milestones");
+        <partial name="_UpcomingMilestones" model="(upcomingMilestones, pagination)" />
     }
     @if (Model.Projects.Count == 0)
     {
@@ -111,13 +126,18 @@
                         <td role="cell"><div class="directory-identity">
                             <span class="entity-icon" data-status="@healthStatus"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
                             <div><small class="record-code">@project.ProjectCode</small><a asp-action="Details" asp-all-route-data="@(new Dictionary<string, string>(listContext))" asp-route-id="@project.ProjectID">@project.ProjectName</a><small class="record-code">@project.Division</small>
+                            @if (viewerId == project.ManagerID) { <span class="status-badge">Project Manager</span> }
+                            @if (viewerId.HasValue && viewerId == project.TeamLeadId) { <span class="status-badge">Team Lead</span> }
+                            @if (sponsored?.Contains(project.ProjectID) == true) { <span class="status-badge">Project Sponsor</span> }
+                            @if (team?.Contains(project.ProjectID) == true && viewerId != project.ManagerID && viewerId != project.TeamLeadId)
+                            { <span class="status-badge">Team Member</span> }
                             @if (!string.IsNullOrWhiteSpace(project.Description)) { <p class="project-description">@project.Description</p> }</div>
                         </div></td>
                         <td role="cell"><span class="mobile-label" aria-hidden="true">Health status</span><span class="status-badge" data-status="@healthStatus">@PortfolioDisplay.Health(healthStatus)</span></td>
                         <td role="cell" class="progress-cell"><span class="mobile-label" aria-hidden="true">Progress</span>
-                            @if (project.ProjectStatus == ProjectCharter.Draft)
+                            @if (project.TaskProgressUnavailableLabel is string progressLabel)
                             {
-                                <span class="record-code">Awaiting charter approval</span>
+                                <span class="record-code">@progressLabel</span>
                             }
                             else
                             {

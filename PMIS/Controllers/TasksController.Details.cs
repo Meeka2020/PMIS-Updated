@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PMIS.Data;
@@ -7,14 +8,14 @@ namespace PMIS.Controllers;
 
 public partial class TasksController
 {
-    [HttpGet]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Details(int id)
     {
         var task = await DetailsTask(id, forEditing: false);
         return task is null ? NotFound() : await ShowDetails(task);
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> SaveDetails(int id, Guid version, string? status, string? priority,
         DateTime? startDate, DateTime? endDate, int? phase, int? milestoneId, string? notes)
     {
@@ -23,8 +24,8 @@ public partial class TasksController
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         if (task.Version != version) return Conflict("The task changed. Reopen it before saving.");
 
-        var manager = CanManageTask();
-        if (!manager && !IsAssignedToCurrentUser(task)) return Forbid();
+        var manager = await CanManageTaskDetails(task);
+        if (!manager && !IsTaskLead(task) && !IsAssignedToCurrentUser(task)) return Forbid();
         if (status is null && ReopensCompletedProjectTask(task, null))
             status = task.Status;
         if (!ProjectTask.Statuses.Contains(status))
@@ -79,11 +80,12 @@ public partial class TasksController
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> UpdateChecklist(int id, string operation, int? itemId, string? text, bool completed, bool showOnBoard)
     {
-        var task = await VisibleTasks().Include(item => item.Project).Include(item => item.Checklist).SingleOrDefaultAsync(item => item.Id == id);
+        var task = await DetailsTask(id);
         if (task is null) return NotFound();
+        if (!IsAssignedToCurrentUser(task) && !IsTaskLead(task) && !await CanManageTaskDetails(task)) return Forbid();
         if (TaskWorkPaused(task)) return Conflict("This task cannot be changed while its project is deferred or cancelled.");
         var items = task.Checklist.OrderBy(item => item.Position).ThenBy(item => item.Id).ToList();
         var index = items.FindIndex(item => item.Id == itemId);
@@ -123,7 +125,7 @@ public partial class TasksController
         return RedirectToAction(nameof(Details), null, new { id }, "task-checklist");
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> AddComment(int id, string? text)
     {
         if (!int.TryParse(users.GetUserId(User), out var authorId)) return Forbid();
@@ -148,7 +150,7 @@ public partial class TasksController
         return RedirectToAction(nameof(Details), null, new { id }, "task-discussion");
     }
 
-    [HttpPost]
+    [HttpPost, Authorize(Roles = Role.ProjectRoles)]
     public async Task<IActionResult> SubmitDeliverable(int id, string? evidence)
     {
         var task = await DetailsTask(id);
@@ -168,7 +170,7 @@ public partial class TasksController
         return RedirectToAction(nameof(Details), null, new { id }, "task-delivery");
     }
 
-    [HttpPost]
+    [HttpPost, Authorize(Roles = Role.ProjectRoles)]
     public async Task<IActionResult> LogTaskIssue(int id, string? title, string? description)
     {
         var task = await DetailsTask(id);
@@ -202,15 +204,16 @@ public partial class TasksController
         return RedirectToAction("Issues", "Portfolio", new { mine = true }, $"issue-{issue.Id}");
     }
 
-    [HttpPost]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> DeleteComment(int id, int commentId)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
-        var mayModerate = CanManageTask();
+        var managed = access.EditableProjects(User);
         var deleted = await DiscussionTasks(accountId).Where(task => task.Id == id && task.Status != ProjectTask.CancelledStatus &&
                 task.Status != ProjectTask.DeferredStatus && task.Project!.ProjectStatus != Project.DeferredStatus)
             .SelectMany(task => task.Comments.Where(comment => comment.Id == commentId && !comment.IsDeliverable &&
-                (comment.AuthorId == accountId || (mayModerate && (!comment.IsPrivateUpdate || task.Project!.ManagerID == accountId)))))
+                (comment.AuthorId == accountId || managed.Any(project => project.ProjectID == task.ProjectId) &&
+                    (!comment.IsPrivateUpdate || task.Project!.ManagerID == accountId))))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(comment => comment.DeletedAt, DateTime.UtcNow)
                 .SetProperty(comment => comment.DeletedById, accountId));
@@ -224,37 +227,51 @@ public partial class TasksController
 
     private bool CanManageTask() => Role.DepartmentManagers.Split(',').Any(User.IsInRole);
 
-    private bool IsDiscussionProjectManager(ProjectTask task, int accountId) =>
-        CanManageTask() && task.Project!.ManagerID == accountId;
+    private static bool IsDiscussionProjectManager(ProjectTask task, int accountId) =>
+        task.Project!.ManagerID == accountId;
 
-    private bool CanSendDiscussionUpdate(ProjectTask task) =>
-        Role.IsTaskContributor(User) && IsAssignedToCurrentUser(task);
+    private bool CanSendDiscussionUpdate(ProjectTask task) => IsAssignedToCurrentUser(task);
+
+    private bool IsTaskLead(ProjectTask task) =>
+        int.TryParse(users.GetUserId(User), out var id) && task.Project?.TeamLeadId == id;
+
+    private Task<bool> CanManageTaskDetails(ProjectTask task) =>
+        access.EditableProjects(User).AnyAsync(project => project.ProjectID == task.ProjectId);
 
     private IQueryable<ProjectTask> DiscussionTasks(int accountId)
     {
-        var projects = access.For(User);
-        if (!CanManageTask())
-            projects = projects.Where(project => project.Tasks.Any(task =>
-                task.AssigneeId == accountId || task.AdditionalAssignees.Any(item => item.UserId == accountId)));
-        return projects.SelectMany(project => project.Tasks);
+        var managed = access.EditableProjects(User);
+        return access.Browse(User).Where(project => managed.Any(item => item.ProjectID == project.ProjectID) ||
+            project.TeamLeadId == accountId || project.Tasks.Any(task =>
+                task.AssigneeId == accountId || task.AdditionalAssignees.Any(item => item.UserId == accountId)))
+            .SelectMany(project => project.Tasks);
     }
 
-    private Task<ProjectTask?> DetailsTask(int id, bool forEditing = true) =>
-        (forEditing ? VisibleTasks() : access.For(User).SelectMany(project => project.Tasks))
-        .Include(task => task.Project).ThenInclude(project => project!.Milestones)
-        .Include(task => task.AdditionalAssignees).Include(task => task.Checklist)
-        .AsSplitQuery().SingleOrDefaultAsync(task => task.Id == id);
+    private Task<ProjectTask?> DetailsTask(int id, bool forEditing = true)
+    {
+        var tasks = access.Browse(User).SelectMany(project => project.Tasks);
+        if (forEditing && int.TryParse(users.GetUserId(User), out var accountId))
+        {
+            var editable = access.EditableProjects(User);
+            tasks = tasks.Where(task => editable.Any(project => project.ProjectID == task.ProjectId) ||
+                task.Project!.TeamLeadId == accountId ||
+                task.AssigneeId == accountId || task.AdditionalAssignees.Any(assignee => assignee.UserId == accountId));
+        }
+        return tasks.Include(task => task.Project).ThenInclude(project => project!.Milestones)
+            .Include(task => task.AdditionalAssignees).Include(task => task.Checklist)
+            .AsSplitQuery().SingleOrDefaultAsync(task => task.Id == id);
+    }
 
     private async Task<IActionResult> ShowDetails(ProjectTask task)
     {
-        var manager = CanManageTask();
+        var manager = await CanManageTaskDetails(task);
         var assigned = IsAssignedToCurrentUser(task);
-        var canReadUpdates = manager || assigned;
+        var canReadUpdates = manager || assigned || IsTaskLead(task);
         ViewData["CanReadTaskUpdates"] = canReadUpdates;
         var viewerId = int.TryParse(users.GetUserId(User), out var accountId) ? accountId : 0;
         var projectMember = assigned || (!manager && viewerId != 0 &&
             await DiscussionTasks(viewerId).AnyAsync(item => item.Id == task.Id));
-        var canDiscuss = manager || projectMember;
+        var canDiscuss = manager || projectMember || IsTaskLead(task);
         var projectManager = IsDiscussionProjectManager(task, viewerId);
         ViewData["CanViewTaskDiscussion"] = canDiscuss;
         ViewData["CanPublishDiscussion"] = projectManager && !TaskWorkPaused(task);
@@ -276,12 +293,15 @@ public partial class TasksController
         var accounts = await db.Users.AsNoTracking().Where(user => accountIds.Contains(user.Id)).ToListAsync();
         ViewData["Names"] = accounts.ToDictionary(user => user.Id, user => user.UserName);
         ViewData["CanManage"] = manager && !TaskWorkPaused(task);
+        ViewData["CanManageTaskActions"] = manager && !TaskWorkPaused(task);
         ViewData["CanEditTask"] = canReadUpdates && !TaskWorkPaused(task);
         ViewData["CanSetStatus"] = canReadUpdates && !TaskWorkPaused(task) && !ReopensCompletedProjectTask(task, null);
         var permissions = Role.IsTaskContributor(User) && (assigned || task.Project!.ManagerID == viewerId)
             ? await ReadTaskPermissions() : null;
-        ViewData["CanSubmitDeliverable"] = assigned && !TaskWorkPaused(task) && (permissions?.TeamCanSubmitDeliverables ?? true);
-        var canReport = viewerId != 0 && (assigned || task.Project!.ManagerID == viewerId) && !TaskWorkPaused(task) &&
+        var hasWorkRole = Role.ProjectRoles.Split(',').Any(User.IsInRole);
+        ViewData["CanSubmitDeliverable"] = hasWorkRole && assigned && !TaskWorkPaused(task) && (permissions?.TeamCanSubmitDeliverables ?? true);
+        var canReport = hasWorkRole && viewerId != 0 && (assigned || task.Project!.ManagerID == viewerId) && !TaskWorkPaused(task) &&
+            await access.ReportingProjects(User).AnyAsync(project => project.ProjectID == task.ProjectId) &&
             task.Project!.ProjectStatus is "Upcoming" or "Active" or "Delayed";
         ViewData["CanRecordTaskRisk"] = canReport;
         ViewData["CanLogTaskIssue"] = canReport && (permissions?.TeamCanLogTaskIssues ?? true);

@@ -12,6 +12,8 @@ public record PortfolioProject(Project Project, int TaskCount, int CompletedTask
 public record PortfolioTask(int Id, int ProjectId, string ProjectName, string Subject, string Status,
     DateTime EndDate, string? Assignee);
 
+public record ReportingTaskDetails(int Id, string Subject, string Status, DateTime StartDate, DateTime EndDate);
+
 public record PortfolioMilestone(int ProjectId, string ProjectName, string Title, DateTime TargetDate,
     string Status, int MilestoneId, string Owner, int CompletedTasks, int TaskCount)
 {

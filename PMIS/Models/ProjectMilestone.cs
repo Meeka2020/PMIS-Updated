@@ -26,6 +26,9 @@ public class ProjectMilestone
     [ConcurrencyCheck]
     public Guid Version { get; set; } = Guid.NewGuid();
 
+    public bool MatchesTaskPhase(int? boardPhase) =>
+        boardPhase is null or >= 100 || (int?)Phase == boardPhase;
+
     public static decimal? CalculateProgress(int completedTasks, int linkedTasks) =>
         linkedTasks == 0 ? null : PMIS.Models.Project.CalculateTaskProgress(completedTasks, linkedTasks);
 
@@ -57,4 +60,11 @@ public enum LifecyclePhase
     [Display(Name = "Monitoring and Control")] MonitoringAndControl = 6,
     Closure = 7,
     [Display(Name = "Benefits Realization")] BenefitsRealization = 8
+}
+
+public static class ProjectLifecycle
+{
+    public static bool IsDeliveryPhase(LifecyclePhase phase) =>
+        phase is LifecyclePhase.Initiation or LifecyclePhase.Planning or
+            LifecyclePhase.Execution or LifecyclePhase.MonitoringAndControl;
 }

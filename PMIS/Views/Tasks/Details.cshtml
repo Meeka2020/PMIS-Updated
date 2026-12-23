@@ -4,6 +4,7 @@
     ViewData["Title"] = Model.Subject;
     var project = Model.Project!;
     var manager = ViewData["CanManage"] is true;
+    var canManageTaskActions = ViewData["CanManageTaskActions"] is true;
     var canEditTask = ViewData["CanEditTask"] is true;
     var canReadUpdates = ViewData["CanReadTaskUpdates"] is true;
     var canDiscuss = ViewData["CanViewTaskDiscussion"] is true;
@@ -48,13 +49,13 @@
             {
                 <span class="badge text-bg-danger">Overdue at deferral</span>
             }
-            @if (manager && project.ProjectStatus != "Completed")
+            @if (canManageTaskActions && project.ProjectStatus != "Completed")
             {
                 <partial name="_TaskActions" model='(Model, "details")' />
             }
         </div>
         <div class="task-people">
-            @if (manager)
+            @if (canManageTaskActions)
             {
                 <a asp-action="Assign" asp-route-id="@Model.Id" asp-route-fromTask="true" class="board-assign-icon" aria-label="Manage assignees" title="Manage assignees"><i class="bi bi-person-plus" aria-hidden="true"></i></a>
             }
@@ -63,11 +64,11 @@
             {
                 <span class="field-note">@assigned.Length of @project.TaskAssigneeLimit assignees</span>
             }
-            @if (manager)
+            @if (canManageTaskActions)
             {
                 <a asp-controller="Portfolio" asp-action="Risks" asp-route-projectId="@project.ProjectID">View project risks</a>
             }
-            @if (manager)
+            @if (canManageTaskActions)
             {
                 <a asp-action="Edit" asp-route-id="@Model.Id">Edit task dates</a>
             }
@@ -236,7 +237,7 @@
                             <strong>@NameFor(comment.AuthorId)</strong>
                             <div class="task-comment-actions">
                                 <time datetime="@comment.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ")">@comment.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</time>
-                                @if (discussionWritable && (manager || accountId == comment.AuthorId.ToString()))
+                                @if (discussionWritable && (canManageTaskActions || accountId == comment.AuthorId.ToString()))
                                 {
                                     <form asp-action="DeleteComment" asp-route-id="@Model.Id" method="post" data-confirm-delete="Delete this discussion message?">
                                         <input type="hidden" name="commentId" value="@comment.Id" />
@@ -281,7 +282,7 @@
                         @if (canReportRisk)
                         {
                             <a asp-controller="Portfolio" asp-action="CreateRisk" asp-route-projectId="@project.ProjectID"
-                               asp-route-taskId="@Model.Id" class="btn btn-outline-primary">Report risk</a>
+                               asp-route-taskId="@Model.Id" class="btn btn-outline-primary">Record Risk</a>
                         }
                         @if (canLogIssue)
                         {

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -8,26 +7,27 @@ namespace PMIS.Controllers;
 
 public partial class ProjectsController
 {
-    [HttpGet, SponsorAccess, Authorize(Roles = Role.ProjectSponsor)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Charters()
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
+        if (!await access.CanAccessSponsorWorkspace(User)) return Forbid();
         return View(await access.SponsorCharters(accountId, ProjectCharter.Submitted).AsNoTracking().Include(item => item.Project)
             .OrderBy(item => item.SubmittedAt).ToListAsync());
     }
 
-    [HttpGet]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> Charter(int id)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
         var charter = await LoadCharter(id);
         if (charter is null || (charter.SponsorId != accountId &&
-            !await access.For(User).AnyAsync(project => project.ProjectID == id)))
+            !await access.Browse(User).AnyAsync(project => project.ProjectID == id)))
             return NotFound();
         return await ShowCharter(charter, accountId);
     }
 
-    [HttpGet, SponsorAccess, Authorize(Roles = Role.ProjectSponsor)]
+    [HttpGet, SponsorAccess]
     public async Task<IActionResult> ReviewCharter(int id)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
@@ -37,13 +37,14 @@ public partial class ProjectsController
         return await ShowSponsorReview(charter);
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> ReturnCharterToDraft(int id, Guid version)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
         var charter = await LoadCharter(id);
         if (charter is null) return NotFound();
-        if (charter.Status != ProjectCharter.Submitted || charter.SubmittedBy != accountId) return Forbid();
+        if (charter.Status != ProjectCharter.Submitted || charter.SubmittedBy != accountId ||
+            (charter.Project.ManagerID != accountId && !Role.DepartmentManagers.Split(',').Any(User.IsInRole))) return Forbid();
         if (charter.Version != version) return Conflict("The charter changed. Reopen it before continuing.");
 
         charter.Status = ProjectCharter.Draft;
@@ -53,7 +54,7 @@ public partial class ProjectsController
         return await PersistCharter(charter, "Charter returned to Draft. You can select a different sponsor and resubmit.");
     }
 
-    [HttpPost, Authorize(Roles = Role.DepartmentManagers)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> SaveCharter(int id, Guid version, string? content, int? sponsorId, string operation, string? managerJustification)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
@@ -88,7 +89,7 @@ public partial class ProjectsController
         return await PersistCharter(charter, operation == "submit" ? "Charter submitted for sponsor review." : "Charter draft saved.");
     }
 
-    [HttpPost, SponsorAccess, Authorize(Roles = Role.ProjectSponsor)]
+    [HttpPost, SponsorAccess]
     public async Task<IActionResult> DecideCharter(int id, Guid version, string decision, string? decisionNote)
     {
         if (!int.TryParse(users.GetUserId(User), out var accountId)) return Forbid();
@@ -105,12 +106,17 @@ public partial class ProjectsController
         charter.Status = decision;
         charter.DecidedAt = DateTime.UtcNow;
         charter.DecisionNote = decisionNote;
+        db.CharterDecisions.Add(new CharterDecision
+        {
+            ProjectId = id, SponsorId = accountId, SubmittedAt = charter.SubmittedAt,
+            DecidedAt = charter.DecidedAt.Value, Status = decision, DecisionNote = decisionNote
+        });
         charter.Project.ProjectStatus = decision == ProjectCharter.Approved ? "Upcoming" : ProjectCharter.Draft;
         charter.Project.Version = Guid.NewGuid();
         if (decision == ProjectCharter.Approved)
             charter.Project.Sponsor = (await users.GetUserAsync(User))?.UserName;
         return await PersistCharter(charter, decision == ProjectCharter.Approved
-            ? "Charter approved. The project moved to Upcoming." : "Charter rejected. The project remains in Draft.");
+            ? "Charter approved. The project moved to Upcoming." : "Charter rejected. The project remains in Draft.", sponsorDecision: true);
     }
 
     private Task<ProjectCharter?> LoadCharter(int id) => db.ProjectCharters.Include(item => item.Project)
@@ -119,22 +125,19 @@ public partial class ProjectsController
     private IQueryable<User> CharterSponsors(Project project, int accountId)
     {
         return from user in db.Users
-               where user.Id != accountId && user.Id != project.ManagerID &&
-                     (user.Division == project.Division || user.Division == null) &&
-                     (from membership in db.UserRoles
-                      join role in db.Roles on membership.RoleId equals role.Id
-                      where membership.UserId == user.Id && role.Name == Role.ProjectSponsor
-                      select membership).Any()
+               where user.Id != accountId && user.Id != project.ManagerID && !user.IsDeactivated &&
+                     (user.Division == project.Division || user.Division == null)
                select user;
     }
 
     private bool CanDraftCharter(ProjectCharter charter, int accountId) =>
-        Role.DepartmentManagers.Split(',').Any(User.IsInRole) &&
-        (charter.Project.ManagerID == accountId || charter.Project.CreatedBy == accountId || User.IsInRole(Role.Administrator)) &&
+        (charter.Project.ManagerID == accountId ||
+         Role.DepartmentManagers.Split(',').Any(User.IsInRole) &&
+         (charter.Project.CreatedBy == accountId || User.IsInRole(Role.Administrator))) &&
         charter.Status is ProjectCharter.Draft or ProjectCharter.Rejected;
 
     private bool CanReviewCharter(ProjectCharter charter, int accountId) =>
-        User.IsInRole(Role.ProjectSponsor) && charter.Status == ProjectCharter.Submitted && charter.SponsorId == accountId &&
+        charter.Status == ProjectCharter.Submitted && charter.SponsorId == accountId &&
         charter.SubmittedBy != accountId && charter.Project.ManagerID != accountId;
 
     private async Task<IActionResult> ShowSponsorReview(ProjectCharter charter)
@@ -159,13 +162,13 @@ public partial class ProjectsController
         return View(nameof(Charter), charter);
     }
 
-    private async Task<IActionResult> PersistCharter(ProjectCharter charter, string notice)
+    private async Task<IActionResult> PersistCharter(ProjectCharter charter, string notice, bool sponsorDecision = false)
     {
         charter.Version = Guid.NewGuid();
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateConcurrencyException) { return Conflict("The project or charter changed. Reopen it before continuing."); }
         TempData["Notice"] = notice;
-        return User.IsInRole(Role.ProjectSponsor)
+        return sponsorDecision
             ? RedirectToAction(nameof(Charters))
             : RedirectToAction(nameof(Charter), new { id = charter.ProjectId });
     }

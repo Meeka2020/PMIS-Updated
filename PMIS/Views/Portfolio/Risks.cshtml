@@ -8,30 +8,19 @@
         ("Active high risks", Model.High, "high", "bi-shield-exclamation"),
         ("Active medium risks", Model.Medium, "medium", "bi-exclamation-circle"),
         ("Active low risks", Model.Low, "low", "bi-shield-check") };
-    var matrix = ViewData["Matrix"] is true;
     var filters = (Dictionary<string, string>)ViewData["Filters"]!;
-    var cellCounts = Model.Rows.ToLookup(risk => (risk.Likelihood, risk.ImpactScore));
     var history = ViewData["RiskHistory"] is true;
     var weekly = ViewData["WeeklyRiskHistory"] is true;
     var legacy = ViewData["LegacyRisks"] is true;
-    var register = !matrix && !history && !weekly && !legacy;
+    var register = !history && !weekly && !legacy;
     var projects = (SelectList)ViewData["Projects"]!;
     var selectedProject = projects.SelectedValue;
     var registerRoutes = new Dictionary<string, string>(filters);
     if (legacy) registerRoutes["view"] = "legacy";
-    if (ViewData["CellLikelihood"] is int cellLikelihood && ViewData["CellImpact"] is int cellImpact)
-    {
-        registerRoutes["likelihood"] = cellLikelihood.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        registerRoutes["impact"] = cellImpact.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    }
 }
 <header class="page-heading">
     <div><h1>Risks</h1><p>Record events that might happen and affect a project. Use Issues for problems that have already happened.</p></div>
     <div class="d-flex flex-wrap gap-2">
-    @if (ViewData["CanRecordRisk"] is true)
-    {
-        <a asp-action="CreateRisk" asp-route-projectId="@selectedProject" class="btn btn-primary">Record risk</a>
-    }
     @if (ViewData["CanRecordRiskReview"] is true)
     {
         <form asp-action="RecordRiskReview" method="post">
@@ -71,15 +60,9 @@
 }
 <section class="panel mb-3">
     <form method="get" class="row g-2 p-3 align-items-end">
-        @if (matrix) { <input type="hidden" name="view" value="matrix" /> }
         @if (history) { <input type="hidden" name="view" value="history" /> }
         @if (weekly) { <input type="hidden" name="view" value="weekly" /> }
         @if (legacy) { <input type="hidden" name="view" value="legacy" /> }
-        @if (registerRoutes.TryGetValue("likelihood", out var selectedCellLikelihood))
-        {
-            <input type="hidden" name="likelihood" value="@selectedCellLikelihood" />
-            <input type="hidden" name="impact" value="@registerRoutes["impact"]" />
-        }
         <div class="col-sm"><label for="projectId" class="form-label">Project</label><select id="projectId" name="projectId" asp-items='(SelectList)ViewData["Projects"]!' class="form-select"><option value="">All projects</option></select></div>
         <div class="col-sm"><label for="formation" class="form-label">Formation</label><select id="formation" name="formation" asp-items='(SelectList)ViewData["Formations"]!' class="form-select" data-formation-search><option value="">All formations</option></select></div>
         @if (!weekly)
@@ -99,14 +82,10 @@
         <div class="col-sm"><label for="owner" class="form-label">Owner</label><select id="owner" name="owner" asp-items='(SelectList)ViewData["Owners"]!' class="form-select"><option value="">All owners</option></select></div>
         <div class="col-sm"><label for="search" class="form-label">Search risks</label><input type="search" id="search" name="search" value="@ViewData["Search"]" class="form-control" placeholder="Title or project" /></div>
         }
-        <div class="col-sm-auto"><button class="btn btn-outline-primary">Apply filters</button> <a asp-action="Risks" asp-route-projectId="@(matrix ? selectedProject : null)" asp-route-view="@(history ? "history" : weekly ? "weekly" : legacy ? "legacy" : matrix ? "matrix" : null)" class="btn btn-outline-secondary">Clear</a></div>
+        <div class="col-sm-auto"><button class="btn btn-outline-primary">Apply filters</button> <a asp-action="Risks" asp-route-view="@(history ? "history" : weekly ? "weekly" : legacy ? "legacy" : null)" class="btn btn-outline-secondary">Clear</a></div>
     </form>
     <nav class="nav nav-tabs px-3" aria-label="Risk views">
         <a asp-action="Risks" asp-all-route-data="filters" class="nav-link @(register ? "active" : "")" aria-current="@(register ? "page" : null)">Risk register</a>
-        @if (selectedProject is not null)
-        {
-            <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="matrix" class="nav-link @(matrix ? "active" : "")" aria-current="@(matrix ? "page" : null)">Project risk matrix</a>
-        }
         <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="history" class="nav-link @(history ? "active" : "")" aria-current="@(history ? "page" : null)">Risk history</a>
         <a asp-action="Risks" asp-all-route-data="filters" asp-route-view="legacy" class="nav-link @(legacy ? "active" : "")" aria-current="@(legacy ? "page" : null)">Legacy risks</a>
     </nav>
@@ -185,40 +164,8 @@
             </footer>
         }
     }
-    else if (matrix)
-    {
-        <div class="table-responsive p-3">
-            <table class="table risk-matrix mb-0">
-                <caption class="caption-top">Active risks by likelihood and impact. Select a count to open those risks in the register.</caption>
-                <thead><tr><th scope="col">Likelihood ↓ / Impact →</th>
-                    @for (var impact = 1; impact <= 5; impact++) { <th scope="col">@impact</th> }
-                </tr></thead>
-                <tbody>
-                    @for (var likelihood = 5; likelihood >= 1; likelihood--)
-                    {
-                        <tr><th scope="row">@likelihood</th>
-                            @for (var impact = 1; impact <= 5; impact++)
-                            {
-                                var score = likelihood * impact;
-                                var tone = score >= 15 ? "high" : score >= 6 ? "medium" : "low";
-                                var count = cellCounts[(likelihood, impact)].Count();
-                                <td><a class="risk-matrix-cell risk-tone-@tone" asp-action="Risks" asp-all-route-data="filters"
-                                       asp-route-likelihood="@likelihood" asp-route-impact="@impact"
-                                       aria-label="@count active risks, likelihood @likelihood, impact @impact, @tone priority">@count</a></td>
-                            }
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
     else
     {
-    @if (ViewData["CellLikelihood"] is int selectedLikelihood)
-    {
-        <p class="px-3 pt-3">Matrix selection: likelihood @selectedLikelihood, impact @ViewData["CellImpact"].
-            <a asp-action="Risks" asp-all-route-data="filters">Clear matrix selection</a></p>
-    }
     @if (Model.Rows.Count == 0)
     {
         <p class="panel-empty">No risks match these filters.</p>

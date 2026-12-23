@@ -96,4 +96,25 @@ BEGIN
         WHERE Status = N'Submitted';
 END;
 
+IF OBJECT_ID(N'dbo.CharterDecisions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CharterDecisions (
+        Id int IDENTITY PRIMARY KEY,
+        ProjectId int NOT NULL REFERENCES dbo.Projects(ProjectID) ON DELETE CASCADE,
+        SponsorId int NOT NULL,
+        SubmittedAt datetime2 NULL,
+        DecidedAt datetime2 NOT NULL,
+        Status nvarchar(24) NOT NULL,
+        DecisionNote nvarchar(1000) NULL
+    );
+    CREATE INDEX IX_CharterDecisions_SponsorId_DecidedAt ON dbo.CharterDecisions (SponsorId, DecidedAt);
+END;
+
+-- Import recorded decisions from installations that predate the history table.
+INSERT INTO dbo.CharterDecisions (ProjectId, SponsorId, SubmittedAt, DecidedAt, Status, DecisionNote)
+SELECT c.ProjectId, c.SponsorId, c.SubmittedAt, c.DecidedAt, c.Status, c.DecisionNote
+FROM dbo.ProjectCharters c
+WHERE c.SponsorId IS NOT NULL AND c.DecidedAt IS NOT NULL AND c.Status IN (N'Approved', N'Rejected')
+    AND NOT EXISTS (SELECT 1 FROM dbo.CharterDecisions h WHERE h.ProjectId = c.ProjectId AND h.DecidedAt = c.DecidedAt);
+
 COMMIT TRANSACTION;

@@ -29,7 +29,8 @@
         <div><dt>Budget</dt><dd>J$ @project.Budget.ToString("N2")</dd></div>
         @if (!Model.CanDecide)
         {
-            <div><dt>Task progress</dt><dd>@project.Tasks.Count(task => task.Status == ProjectTask.CompletedStatus) of @project.Tasks.Count completed (@project.TaskProgress.ToString("0.##")%)</dd></div>
+            <div><dt>Task progress</dt><dd>@(project.TaskProgressUnavailableLabel ??
+                $"{project.Tasks.Count(task => task.Status == ProjectTask.CompletedStatus)} of {project.Tasks.Count} completed ({project.TaskProgress:0.##}%)")</dd></div>
             <div><dt>Active risks</dt><dd>@Model.ActiveRisks</dd></div>
             <div><dt>Open issues</dt><dd>@Model.OpenIssues</dd></div>
             @if (latest is not null)

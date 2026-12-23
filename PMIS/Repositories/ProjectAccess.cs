@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using PMIS.Data;
 using PMIS.Models;
 
@@ -6,6 +7,50 @@ namespace PMIS.Repositories;
 
 public class ProjectAccess(PMISDbContext db)
 {
+    public IQueryable<Project> Browse(ClaimsPrincipal user)
+    {
+        if (!int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id))
+            return db.Projects.Where(project => false);
+
+        var existing = For(user);
+        var assigned = AssignedProjects(id);
+        return db.Projects.Where(project => existing.Any(item => item.ProjectID == project.ProjectID) ||
+            assigned.Any(item => item.ProjectID == project.ProjectID));
+    }
+
+    public IQueryable<Project> AssignedProjects(int id)
+    {
+        var sponsor = SponsorDecisions(id);
+        return db.Projects.Where(project => project.ManagerID == id || project.TeamLeadId == id ||
+            db.ProjectCharters.Any(charter => charter.ProjectId == project.ProjectID && charter.SponsorId == id) ||
+            sponsor.Any(request => request.ProjectId == project.ProjectID) ||
+            project.Milestones.Any(milestone => milestone.OwnerId == id) ||
+            project.Tasks.Any(task => task.AssigneeId == id || task.AdditionalAssignees.Any(item => item.UserId == id)));
+    }
+
+    public IQueryable<Project> EditableProjects(ClaimsPrincipal user) =>
+        user.IsInRole(Role.CommandingOfficer) || user.IsInRole(Role.Administrator)
+            ? db.Projects
+            : int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+                ? db.Projects.Where(project => project.ManagerID == id)
+                : db.Projects.Where(project => false);
+
+    public IQueryable<Project> SponsoredProjects(int accountId)
+    {
+        var requests = SponsorDecisions(accountId);
+        return db.Projects.Where(project => project.ManagerID != accountId &&
+            (db.ProjectCharters.Any(charter => charter.ProjectId == project.ProjectID && charter.SponsorId == accountId) ||
+             requests.Any(request => request.ProjectId == project.ProjectID)));
+    }
+
+    public async Task<bool> CanAccessSponsorWorkspace(ClaimsPrincipal user)
+    {
+        if (user.IsInRole(Role.ProjectSponsor)) return true;
+        return int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) &&
+            (await SponsoredProjects(id).AnyAsync() || await db.CharterDecisions.AnyAsync(item => item.SponsorId == id) ||
+             await db.ProjectDecisions.AnyAsync(item => !item.ManagerReview && item.DecidedById == id));
+    }
+
     public IQueryable<Project> For(ClaimsPrincipal user)
     {
         if (user.IsInRole(Role.CommandingOfficer) || user.IsInRole(Role.Administrator))
@@ -18,7 +63,7 @@ public class ProjectAccess(PMISDbContext db)
             return InFormation(id);
 
         if (Role.IsTaskContributor(user))
-            return db.Projects.Where(project => project.CreatedBy == id ||
+            return db.Projects.Where(project => project.CreatedBy == id || project.TeamLeadId == id ||
                 project.Milestones.Any(milestone => milestone.OwnerId == id) ||
                 project.Tasks.Any(task => task.AssigneeId == id || task.AdditionalAssignees.Any(item => item.UserId == id)));
 

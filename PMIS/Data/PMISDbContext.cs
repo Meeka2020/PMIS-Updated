@@ -10,6 +10,7 @@ public class PMISDbContext(DbContextOptions<PMISDbContext> options)
 {
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectCharter> ProjectCharters => Set<ProjectCharter>();
+    public DbSet<CharterDecision> CharterDecisions => Set<CharterDecision>();
     public DbSet<ProjectDecision> ProjectDecisions => Set<ProjectDecision>();
     public DbSet<ProjectDateChange> ProjectDateChanges => Set<ProjectDateChange>();
     public DbSet<MilestoneDateRequest> MilestoneDateRequests => Set<MilestoneDateRequest>();
@@ -51,6 +52,7 @@ public class PMISDbContext(DbContextOptions<PMISDbContext> options)
         builder.Entity<PhaseReview>().HasMany(review => review.Documents).WithOne()
             .HasForeignKey(document => document.PhaseReviewId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<ProjectCharter>().HasKey(charter => charter.ProjectId);
+        builder.Entity<CharterDecision>().HasIndex(decision => new { decision.SponsorId, decision.DecidedAt });
         builder.Entity<ProjectDecision>().HasIndex(decision => new { decision.ProjectId, decision.Kind, decision.TargetId })
             .IsUnique().HasFilter("[Status] = N'Submitted'");
         builder.Entity<ProjectDateChange>().HasOne<Project>().WithMany().HasForeignKey(item => item.ProjectId);
@@ -69,9 +71,15 @@ public class PMISDbContext(DbContextOptions<PMISDbContext> options)
         builder.Entity<Project>().HasIndex(project => project.ProjectCode).IsUnique();
         builder.Entity<Project>().HasOne<User>().WithMany().HasForeignKey(project => project.ManagerID)
             .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Project>().HasOne<User>().WithMany().HasForeignKey(project => project.TeamLeadId)
+            .OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ProjectTask>().HasOne<ProjectMilestone>().WithMany()
             .HasForeignKey(task => task.MilestoneId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ProjectTask>().HasQueryFilter(task => task.DeletedAt == null);
+        builder.Entity<ProjectUpdate>().HasOne<ProjectTask>().WithMany()
+            .HasForeignKey(update => update.TaskId).OnDelete(DeleteBehavior.NoAction);
+        builder.Entity<ProjectUpdate>().HasOne<ProjectMilestone>().WithMany()
+            .HasForeignKey(update => update.MilestoneId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ProjectMilestone>().HasOne<User>().WithMany()
             .HasForeignKey(milestone => milestone.OwnerId).OnDelete(DeleteBehavior.NoAction);
         builder.Entity<ProjectTask>().HasOne<User>().WithMany().HasForeignKey(task => task.AssigneeId)

@@ -80,8 +80,15 @@
                     @Html.DisplayNameFor(model => model.ManagerID)
                     <span class="project-required" aria-hidden="true">*</span>
                 </label>
-                <select asp-for="ManagerID" aria-describedby="ManagerID-error" asp-items='(SelectList)ViewData["Managers"]!' class="form-select"><option value="">Choose a project manager</option></select>
+                <select asp-for="ManagerID" aria-describedby="ManagerID-error" asp-items='(SelectList)ViewData["ProjectAssignmentAccounts"]!' class="form-select"><option value="">Choose a project manager</option></select>
                 <span asp-validation-for="ManagerID" id="ManagerID-error" class="text-danger"></span>
+            </div>
+            <div class="mb-3 project-field-wide">
+                <label asp-for="TeamLeadId" class="form-label"></label>
+                <select asp-for="TeamLeadId" asp-items='(SelectList)ViewData["ProjectAssignmentAccounts"]!' class="form-select" aria-describedby="TeamLeadId-error">
+                    <option value="">No team lead assigned</option>
+                </select>
+                <span asp-validation-for="TeamLeadId" id="TeamLeadId-error" class="text-danger"></span>
             </div>
             <div class="mb-3">
                 <label asp-for="Division" class="form-label">
@@ -153,7 +160,7 @@
                 <div class="input-group"><span class="input-group-text">J$</span><input asp-for="Budget" aria-describedby="Budget-error" class="form-control" placeholder="Enter budget amount" /></div>
                 <span asp-validation-for="Budget" id="Budget-error" class="text-danger"></span>
             </div>
-            @if (!isDraft)
+            @if (Model.TaskProgressUnavailableLabel is null)
             {
                 <div class="mb-3">
                     <label for="project-task-progress" class="form-label">Task progress</label>

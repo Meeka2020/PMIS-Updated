@@ -5,6 +5,11 @@
         ?? project.Tasks.Where(task => Model.Id != 0 && task.MilestoneId == Model.Id).Select(task => task.Id).ToHashSet();
     var tasks = project.Tasks.Where(task => task.MilestoneId is null || task.MilestoneId == Model.Id)
         .OrderBy(task => task.EndDate).ThenBy(task => task.Id).ToList();
+    var phases = Html.GetEnumSelectList<LifecyclePhase>().ToArray();
+    var deliveryPhases = phases.Where(item => ProjectLifecycle.IsDeliveryPhase((LifecyclePhase)int.Parse(item.Value)));
+    var originalPhase = project.Milestones.FirstOrDefault(item => item.Id == Model.Id)?.Phase;
+    var originalPhaseLabel = originalPhase is LifecyclePhase legacy && !ProjectLifecycle.IsDeliveryPhase(legacy)
+        ? phases.FirstOrDefault(item => int.Parse(item.Value) == (int)legacy)?.Text : null;
     ViewData["Title"] = Model.Id == 0 ? "Add Milestone" : "Edit Milestone";
 }
 <div class="project-page">
@@ -41,8 +46,8 @@
                         <div class="field-pair">
                             <div class="edit-field">
                                 <label asp-for="Phase" class="form-label"></label>
-                                <select asp-for="Phase" asp-items="Html.GetEnumSelectList<LifecyclePhase>()" class="form-select" required>
-                                    <option value="">Choose a lifecycle phase</option>
+                                <select asp-for="Phase" asp-items="deliveryPhases" class="form-select" required="@(originalPhaseLabel is null)">
+                                    <option value="">@(originalPhaseLabel is null ? "Choose a lifecycle phase" : $"Keep current phase ({originalPhaseLabel})")</option>
                                 </select>
                                 <span asp-validation-for="Phase" class="text-danger"></span>
                             </div>
@@ -64,7 +69,7 @@
                 <fieldset class="record-edit-card">
                     <legend>Linked board tasks</legend>
                     <div class="record-edit-fields">
-                        <p class="field-note">Select the tasks that must be completed to reach this milestone.</p>
+                        <p class="field-note">Link tasks now or save the milestone and link tasks later.</p>
                         @if (tasks.Count == 0)
                         {
                             <p>No board tasks are available to link.</p>

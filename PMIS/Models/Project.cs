@@ -34,6 +34,9 @@ public class Project : IValidatableObject
     [Display(Name = "Project manager")]
     public int ManagerID { get; set; }
 
+    [Display(Name = "Team lead")]
+    public int? TeamLeadId { get; set; }
+
     [Required, StringLength(150), Display(Name = "Formation")]
     public string Division { get; set; } = "";
 
@@ -113,6 +116,13 @@ public class Project : IValidatableObject
 
     public decimal TaskProgress => CalculateTaskProgress(
         Tasks.Count(task => task.Status == ProjectTask.CompletedStatus), Tasks.Count);
+
+    public string? TaskProgressUnavailableLabel => ProjectStatus switch
+    {
+        ProjectCharter.Draft => "Awaiting charter approval",
+        "Upcoming" => "Project has not started",
+        _ => null
+    };
 
     public static IReadOnlyList<string> Statuses { get; } =
         ["Draft", "Upcoming", "Active", "Delayed", DeferredStatus, "Completed"];

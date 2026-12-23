@@ -101,6 +101,8 @@
             var delayed = counts.GetValueOrDefault("Delayed");
             var onHold = Model.OnHoldTasks;
             var dueSoon = Model.MilestonesDueSoon;
+            var deferredProjects = counts.GetValueOrDefault(Project.DeferredStatus);
+            var deferredTasks = ViewData["DeferredTaskCount"] as int?;
         }
         <header class="panel-heading">
             <h2 id="executive-alerts"><i class="bi bi-bell-fill" aria-hidden="true"></i>Executive alerts</h2>
@@ -109,24 +111,23 @@
                 {
                     <a asp-controller="Projects" asp-action="DeferralRequests">View deferral requests (@pendingDeferrals)</a>
                 }
-                @if (delayed > 0) { <span class="status-badge" data-status="Delayed">@delayed delayed</span> }
+                @if (deferredTasks is null && delayed > 0) { <span class="status-badge" data-status="Delayed">@delayed delayed</span> }
             </div>
         </header>
         <ul class="alert-list">
             <li data-alert="due-soon">
                 <a asp-controller="Projects" asp-action="Index" asp-route-status="@Project.DeferredStatus">
                     <i class="bi bi-pause-circle" aria-hidden="true"></i>
-                    <span><strong>@counts.GetValueOrDefault(Project.DeferredStatus) deferred projects</strong></span>
+                    <span><strong>@deferredProjects deferred @(deferredProjects == 1 ? "project" : "projects")</strong></span>
                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                 </a>
             </li>
-            @if (ViewData["ProjectsAwaitingDeferralCount"] is int awaiting)
+            @if (deferredTasks is int taskCount)
             {
                 <li data-alert="due-soon">
-                    <a asp-controller="Projects" asp-action="DeferralRequests">
-                        <i class="bi bi-hourglass-split" aria-hidden="true"></i>
-                        <span><strong>@awaiting @(awaiting == 1 ? "project" : "projects") with pending deferral requests</strong>
-                            <small>@ViewData["PendingDeferralCount"] pending requests</small></span>
+                    <a asp-controller="Tasks" asp-action="Index" asp-route-status="@ProjectTask.DeferredStatus">
+                        <i class="bi bi-pause-circle" aria-hidden="true"></i>
+                        <span><strong>@taskCount deferred @(taskCount == 1 ? "task" : "tasks")</strong></span>
                         <i class="bi bi-chevron-right" aria-hidden="true"></i>
                     </a>
                 </li>
@@ -319,7 +320,8 @@
     <section class="panel" aria-labelledby="project-progress">
         <header class="panel-heading"><div><h2 id="project-progress"><i class="bi bi-bullseye" aria-hidden="true"></i>Project progress</h2><p class="dashboard-subtitle">In-progress projects by planned end date</p></div><a asp-controller="Projects" asp-action="Index">View projects</a></header>
         @{
-            var tracked = Model.Projects.Where(item => StatusOf(item.Project) is "Active" or "Delayed")
+            var tracked = Model.Projects.Where(item => item.Project.TaskProgressUnavailableLabel is null &&
+                    StatusOf(item.Project) is "Active" or "Delayed")
                 .OrderBy(item => item.Project.EndDate).ThenBy(item => item.Project.ProjectName).Take(5).ToArray();
         }
         @if (tracked.Length == 0)

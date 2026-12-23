@@ -24,6 +24,9 @@ public static class DatabaseSetup
     public static Task InitializeProjectDecisionsAsync(PMISDbContext db) =>
         ApplySchemaAsync(db, "InitializeProjectDecisionSchema.sql");
 
+    public static Task InitializeProjectUpdatesAsync(PMISDbContext db) =>
+        ApplySchemaAsync(db, "InitializeProjectUpdateSchema.sql");
+
     private static async Task ApplySchemaAsync(PMISDbContext db, string file)
     {
         await using var stream = typeof(DatabaseSetup).Assembly
@@ -43,6 +46,7 @@ public static class DatabaseSetup
         await InitializeIssuesAsync(db);
         await InitializeRisksAsync(db);
         await InitializeProjectDecisionsAsync(db);
+        await InitializeProjectUpdatesAsync(db);
 
         var roles = services.GetRequiredService<RoleManager<IdentityRole<int>>>();
         foreach (var name in Role.All)
