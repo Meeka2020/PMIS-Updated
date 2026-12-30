@@ -14,9 +14,9 @@ internal static class MsbDemoDatabase
         var connection = new SqlConnectionStringBuilder(configuration.GetConnectionString("PMISConnection"));
         if (!environment.IsDevelopment()
             || !string.Equals(connection.DataSource, @"(localdb)\MSSQLLocalDB", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(connection.InitialCatalog, "PMIS_MsbDemo", StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(connection.InitialCatalog, "PMIS_PortfolioDemo", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Use the PMIS_MsbDemo LocalDB database in Development.");
+            throw new InvalidOperationException("Use the PMIS_PortfolioDemo LocalDB database in Development.");
         }
 
         var password = configuration["MsbDemo:Password"];
@@ -27,16 +27,19 @@ internal static class MsbDemoDatabase
         var db = services.GetRequiredService<PMISDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         if (await db.Set<Project>().AnyAsync() || await db.Set<User>().AnyAsync())
-            throw new InvalidOperationException("PMIS_MsbDemo already contains projects or accounts.");
+            throw new InvalidOperationException("PMIS_PortfolioDemo already contains projects or accounts.");
 
-        await using var stream = typeof(MsbDemoDatabase).Assembly
-            .GetManifestResourceStream("PMIS.Data.MsbDemoSnapshot.sql")
-            ?? throw new InvalidOperationException("The MSB demo snapshot is missing.");
-        using var reader = new StreamReader(stream);
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = await reader.ReadToEndAsync();
-        await command.ExecuteNonQueryAsync();
+        foreach (var file in new[] { "MsbDemoSnapshot.sql", "PortfolioDemoSnapshot.sql" })
+        {
+            await using var stream = typeof(MsbDemoDatabase).Assembly
+                .GetManifestResourceStream($"PMIS.Data.{file}")
+                ?? throw new InvalidOperationException($"The demo snapshot {file} is missing.");
+            using var reader = new StreamReader(stream);
+            command.CommandText = await reader.ReadToEndAsync();
+            await command.ExecuteNonQueryAsync();
+        }
 
         var users = services.GetRequiredService<UserManager<User>>();
         foreach (var account in await users.Users.ToListAsync())
@@ -47,6 +50,6 @@ internal static class MsbDemoDatabase
         }
 
         await transaction.CommitAsync();
-        Console.WriteLine("Installed the MSB demo snapshot.");
+        Console.WriteLine("Installed the portfolio demo snapshot.");
     }
 }
