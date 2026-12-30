@@ -21,12 +21,14 @@ Open [PMIS sign-in](https://localhost:7028/Account/Login) and use the password y
 
 | Username | Where to start |
 | --- | --- |
-| `demo.admin` | Open **Home** for the full Project Dashboard with portfolio health, team workload, executive alerts, issues, and risks. Open **Administration** to view account management. |
+| `admin` | Open **Home** for the full Project Dashboard with portfolio health, team workload, executive alerts, issues, and risks. Open **Administration** to view account management. |
 | `demo.msb.manager` | Open Projects and compare the status tabs. Open MSB First Aid Kit Readiness for the risk, issue, and on-hold task example. |
 | `demo.msb.team` | Open My Projects to see assignments as Team Member, Team Lead, Project Manager, and Project Sponsor across different projects. |
 | `demo.msb.sponsor` | Open Project Decisions or Sponsor Reports for the charter, deferral, and closeout walkthroughs. The snapshot decisions are dated December 2026. |
 | `demo.msb.pmo` | Open the portfolio views for the Medical Services Branch. |
 
 The importer uses a separate `PMIS_PortfolioDemo` database and refuses to import into a database that already has accounts or projects. If you installed the earlier nine-project demo, you can keep it and use the new connection string above. After the first import, start the app with the same connection string. Each copy is independent, and date-based alerts use the date on the machine running PMIS.
+
+If you already installed the portfolio demo when its administrator was named `demo.admin`, that username still works in your existing copy.
 
 The snapshot uses demo display names and omits source credentials, contact details, personnel numbers, private updates, and uploaded documents. Additional portfolio projects use demo ownership and example descriptions. Use the demo accounts only with the local walkthrough database.

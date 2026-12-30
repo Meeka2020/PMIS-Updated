@@ -1,6 +1,6 @@
 -- Additional project records and the synthetic administrator for the portfolio demo.
 SET IDENTITY_INSERT dbo.AspNetUsers ON;
-INSERT dbo.AspNetUsers (Id, UserName, NormalizedUserName, Email, NormalizedEmail, FullName, MustChangePassword, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount, IsDeactivated, SecurityStamp, ConcurrencyStamp) VALUES (1, N'demo.admin', N'DEMO.ADMIN', N'demo.admin@example.invalid', N'DEMO.ADMIN@EXAMPLE.INVALID', N'Demo Administrator', 0, 0, 0, 0, 1, 0, 0, CONVERT(nvarchar(36), NEWID()), CONVERT(nvarchar(36), NEWID()));
+INSERT dbo.AspNetUsers (Id, UserName, NormalizedUserName, Email, NormalizedEmail, MustChangePassword, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount, IsDeactivated, SecurityStamp, ConcurrencyStamp) VALUES (1, N'admin', N'ADMIN', N'admin@pmis.local', N'ADMIN@PMIS.LOCAL', 0, 0, 0, 0, 1, 0, 0, CONVERT(nvarchar(36), NEWID()), CONVERT(nvarchar(36), NEWID()));
 SET IDENTITY_INSERT dbo.AspNetUsers OFF;
 INSERT dbo.AspNetUserRoles (UserId, RoleId) SELECT 1, Id FROM dbo.AspNetRoles WHERE Name = N'Administrator';
 
