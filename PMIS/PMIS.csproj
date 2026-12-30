@@ -31,6 +31,7 @@
     <EmbeddedResource Include="Data/InitializeRiskSchema.sql" />
     <EmbeddedResource Include="Data/InitializeProjectDecisionSchema.sql" />
     <EmbeddedResource Include="Data/InitializeProjectUpdateSchema.sql" />
+    <EmbeddedResource Include="Data/MsbDemoSnapshot.sql" />
   </ItemGroup>
 
 </Project>

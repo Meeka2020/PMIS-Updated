@@ -65,6 +65,13 @@ if (args.Contains("--print-database-schema"))
     return;
 }
 
+if (args.Contains("--initialize-msb-demo"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await MsbDemoDatabase.InitializeAsync(scope.ServiceProvider, app.Configuration, app.Environment);
+    return;
+}
+
 if (args.Contains("--initialize-database") || args.Contains("--initialize-schema"))
 {
     await using var scope = app.Services.CreateAsyncScope();
