@@ -7,7 +7,7 @@ using PMIS.Repositories;
 
 namespace PMIS.Controllers;
 
-public class DashboardController(ProjectAccess access, PMISDbContext db) : Controller
+public class DashboardController(ProjectAccess access, PMISDbContext db, IWebHostEnvironment environment) : Controller
 {
     [SponsorAccess]
     public async Task<IActionResult> Index(int timelinePage = 1)
@@ -23,7 +23,10 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
             return RedirectToAction("Users", "Account");
 
         var visible = access.For(User).AsNoTracking();
-        var today = DateTime.Today;
+        var today = environment.IsDevelopment()
+            && string.Equals(db.Database.GetDbConnection().Database, MsbDemoDatabase.DatabaseName, StringComparison.OrdinalIgnoreCase)
+            ? new DateTime(2026, 12, 30)
+            : DateTime.Today;
         var scheduleStatus = PortfolioDisplay.ScheduleStatusOn(today).Compile();
         var records = await visible.OrderBy(project => project.StartDate).ThenBy(project => project.ProjectID).Summaries().ToListAsync();
         var projects = records.Select(item => item with { ScheduleStatus = scheduleStatus(item.Project) }).ToList();
@@ -98,7 +101,7 @@ public class DashboardController(ProjectAccess access, PMISDbContext db) : Contr
             ViewData["DeferredTaskCount"] = await visible.SelectMany(project => project.Tasks)
                 .CountAsync(task => task.Status == ProjectTask.DeferredStatus);
         }
-        return View(new DashboardViewModel(projects, assignedCount, completedCount, onHoldCount,
+        return View(new DashboardViewModel(today, projects, assignedCount, completedCount, onHoldCount,
             upcomingMilestones, upcomingMilestones.Count(item => item.IsDueSoon(today)), issueCount, openIssues, risks, alerts,
             riskCounts?.Resolved ?? 0, riskCounts?.Unresolved ?? 0));
     }

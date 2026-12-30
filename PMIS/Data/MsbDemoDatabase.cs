@@ -8,13 +8,15 @@ namespace PMIS.Data;
 
 internal static class MsbDemoDatabase
 {
+    internal const string DatabaseName = "PMIS_PortfolioDemo";
+
     public static async Task InitializeAsync(
         IServiceProvider services, IConfiguration configuration, IHostEnvironment environment)
     {
         var connection = new SqlConnectionStringBuilder(configuration.GetConnectionString("PMISConnection"));
         if (!environment.IsDevelopment()
             || !string.Equals(connection.DataSource, @"(localdb)\MSSQLLocalDB", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(connection.InitialCatalog, "PMIS_PortfolioDemo", StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(connection.InitialCatalog, DatabaseName, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Use the PMIS_PortfolioDemo LocalDB database in Development.");
         }

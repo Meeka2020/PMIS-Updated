@@ -18,7 +18,7 @@
     };
     var divisions = projects.GroupBy(project => project.Division).OrderBy(group => group.Key).ToArray();
     var maxDivision = Math.Max(1, divisions.Select(group => group.Count()).DefaultIfEmpty().Max());
-    var today = DateTime.Today;
+    var today = Model.AsOfDate;
     var start = new DateTime(today.Year, today.Month, 1);
     var end = start.AddMonths(6);
     var length = (end - start).TotalDays;

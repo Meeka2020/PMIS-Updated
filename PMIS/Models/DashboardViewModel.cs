@@ -1,6 +1,7 @@
 namespace PMIS.Models;
 
 public record DashboardViewModel(
+    DateTime AsOfDate,
     IReadOnlyList<PortfolioProject> Projects,
     int AssignedTasks,
     int CompletedTasks,
